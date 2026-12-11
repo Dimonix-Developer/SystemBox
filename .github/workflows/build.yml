@@ -158,10 +158,20 @@ jobs:
           echo Installing or repairing the Microsoft Visual C++ runtime...
           "%~dp0vc_redist.x64.exe" /install /passive /norestart
           set RUNTIME_EXIT=%ERRORLEVEL%
-          if not "%RUNTIME_EXIT%"=="0" if not "%RUNTIME_EXIT%"=="3010" (
+          if not "%RUNTIME_EXIT%"=="0" if not "%RUNTIME_EXIT%"=="3010" if not "%RUNTIME_EXIT%"=="1638" (
             echo Runtime installer returned code %RUNTIME_EXIT%.
+            echo The Visual C++ runtime could not be installed or repaired.
             pause
             exit /b %RUNTIME_EXIT%
+          )
+          if "%RUNTIME_EXIT%"=="1638" (
+            echo A different Visual C++ runtime version is already installed.
+            echo Continuing with the existing runtime...
+          )
+          if not exist "%~dp0systembox.exe" (
+            echo systembox.exe was not found in this folder.
+            pause
+            exit /b 2
           )
           echo Starting SystemBox...
           start "" "%~dp0systembox.exe"
