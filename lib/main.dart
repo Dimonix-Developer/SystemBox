@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -137,13 +138,12 @@ class _HomePageState extends State<HomePage> {
       // firmware packages instead of pretending every file is bootable.
       final result = await FilePicker.platform.pickFiles(
         type: FileType.any,
-        withData: true,
+        withData: false,
       );
       if (result == null || result.files.isEmpty) return;
       final file = result.files.single;
       final name = file.name;
       final lowerName = name.toLowerCase();
-      final bytes = file.bytes;
       final isZip = lowerName.endsWith('.zip');
 
       String selectedImage = name;
@@ -151,15 +151,23 @@ class _HomePageState extends State<HomePage> {
       String detectedFormat = _formatLabel(lowerName);
 
       if (isZip) {
-        if (bytes == null || bytes.isEmpty) {
-          _showMessage('Не удалось прочитать ZIP-файл.');
+        final path = file.path;
+        if (path == null) {
+          _showMessage('Не удалось получить путь к ZIP-файлу.');
           return;
         }
-        if (bytes.length > 512 * 1024 * 1024) {
+        final zipFile = File(path);
+        final fileSize = await zipFile.length();
+        if (fileSize == 0) {
+          _showMessage('ZIP-файл пустой.');
+          return;
+        }
+        if (fileSize > 512 * 1024 * 1024) {
           _showMessage('ZIP больше лимита прототипа (512 МБ).');
           return;
         }
-        final archive = ZipDecoder().decodeBytes(Uint8List.fromList(bytes));
+        final archiveBytes = await zipFile.readAsBytes();
+        final archive = ZipDecoder().decodeBytes(Uint8List.fromList(archiveBytes));
         if (archive.isEmpty) {
           _showMessage('Архив пустой или повреждён.');
           return;
