@@ -1,0 +1,495 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const SystemBoxApp());
+}
+
+class VmProfile {
+  const VmProfile({
+    required this.id,
+    required this.name,
+    required this.os,
+    required this.architecture,
+    required this.image,
+    required this.archiveName,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String os;
+  final String architecture;
+  final String image;
+  final String archiveName;
+  final String createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'os': os,
+        'architecture': architecture,
+        'image': image,
+        'archiveName': archiveName,
+        'createdAt': createdAt,
+      };
+
+  factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        os: json['os'] as String? ?? 'Unknown OS',
+        architecture: json['architecture'] as String? ?? 'Unknown',
+        image: json['image'] as String,
+        archiveName: json['archiveName'] as String,
+        createdAt: json['createdAt'] as String,
+      );
+}
+
+class SystemBoxApp extends StatelessWidget {
+  const SystemBoxApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const seed = Color(0xFF6D8EFF);
+    return MaterialApp(
+      title: 'SystemBox',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: Brightness.dark,
+          surface: const Color(0xFF111522),
+        ),
+        scaffoldBackgroundColor: const Color(0xFF0B0E17),
+        cardTheme: CardThemeData(
+          color: const Color(0xFF171D2C),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: const BorderSide(color: Color(0xFF293248)),
+          ),
+        ),
+      ),
+      home: const HomePage(),
+    );
+  }
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  static const _storageKey = 'systembox.vmProfiles.v1';
+  final List<VmProfile> _machines = [];
+  bool _loading = true;
+  bool _importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMachines();
+  }
+
+  Future<void> _loadMachines() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_storageKey) ?? [];
+    final loaded = <VmProfile>[];
+    for (final item in saved) {
+      try {
+        loaded.add(VmProfile.fromJson(jsonDecode(item) as Map<String, dynamic>));
+      } catch (_) {
+        // Ignore an invalid saved profile rather than preventing app startup.
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _machines
+        ..clear()
+        ..addAll(loaded);
+      _loading = false;
+    });
+  }
+
+  Future<void> _saveMachines() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _storageKey,
+      _machines.map((vm) => jsonEncode(vm.toJson())).toList(),
+    );
+  }
+
+  Future<void> _importZip() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['zip'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        _showMessage('Не удалось прочитать ZIP-файл.');
+        return;
+      }
+      if (bytes.length > 512 * 1024 * 1024) {
+        _showMessage('Архив больше лимита прототипа (512 МБ).');
+        return;
+      }
+
+      final archive = ZipDecoder().decodeBytes(Uint8List.fromList(bytes));
+      if (archive.isEmpty) {
+        _showMessage('Архив пустой или имеет неподдерживаемый формат.');
+        return;
+      }
+      if (archive.length > 5000) {
+        _showMessage('В архиве слишком много файлов.');
+        return;
+      }
+
+      final imageExtensions = ['.qcow2', '.img', '.iso', '.vhdx', '.vdi', '.raw'];
+      String? imagePath;
+      Map<String, dynamic> manifest = {};
+      for (final entry in archive) {
+        if (!entry.isFile) continue;
+        final normalized = entry.name.replaceAll('\\', '/');
+        if (normalized.split('/').contains('..') || normalized.startsWith('/')) {
+          continue;
+        }
+        final lower = normalized.toLowerCase();
+        if (lower.endsWith('systembox.json')) {
+          try {
+            manifest = jsonDecode(utf8.decode(entry.content as List<int>))
+                as Map<String, dynamic>;
+          } catch (_) {
+            _showMessage('Файл systembox.json повреждён. Можно продолжить без него.');
+          }
+        }
+        if (imagePath == null && imageExtensions.any(lower.endsWith)) {
+          imagePath = normalized;
+        }
+      }
+
+      if (imagePath == null) {
+        _showMessage(
+          'В ZIP не найден поддерживаемый образ (.qcow2, .img, .iso, .vhdx, .vdi или .raw).',
+        );
+        return;
+      }
+
+      final guessedOs = _guessOs(imagePath, manifest);
+      final guessedArch = (manifest['architecture'] ?? 'Не определена').toString();
+      final suggestedName = (manifest['name'] ?? file.name.replaceAll(
+        RegExp(r'\.zip$', caseSensitive: false),
+        '',
+      )).toString();
+
+      if (!mounted) return;
+      final nameController = TextEditingController(text: suggestedName);
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Создать виртуальное устройство?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Система: $guessedOs'),
+              Text('Архитектура: $guessedArch'),
+              Text('Образ: $imagePath'),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(labelText: 'Название устройства'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Пока будет создан профиль. Для фактической загрузки ОС нужен совместимый VM-движок.',
+                style: TextStyle(fontSize: 12, color: Colors.orangeAccent),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Создать'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      final name = nameController.text.trim();
+      if (name.isEmpty) {
+        _showMessage('Укажи название устройства.');
+        return;
+      }
+      final vm = VmProfile(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        name: name,
+        os: guessedOs,
+        architecture: guessedArch,
+        image: imagePath,
+        archiveName: file.name,
+        createdAt: DateTime.now().toIso8601String(),
+      );
+      setState(() => _machines.insert(0, vm));
+      await _saveMachines();
+      _showMessage('Профиль «$name» создан.');
+    } on FormatException {
+      _showMessage('Не удалось прочитать ZIP. Проверь архив.');
+    } catch (error) {
+      _showMessage('Ошибка импорта: $error');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  String _guessOs(String image, Map<String, dynamic> manifest) {
+    final declared = manifest['os']?.toString();
+    if (declared != null && declared.isNotEmpty) return declared;
+    final value = image.toLowerCase();
+    if (value.contains('android') || value.contains('pixel')) return 'Android';
+    if (value.contains('windows')) return 'Windows';
+    if (value.contains('ubuntu') || value.contains('linux')) return 'Linux';
+    if (value.endsWith('.iso')) return 'Загрузочный ISO (ОС не определена)';
+    return 'Неизвестная ОС';
+  }
+
+  Future<void> _deleteMachine(VmProfile vm) async {
+    setState(() => _machines.removeWhere((item) => item.id == vm.id));
+    await _saveMachines();
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  void _showVmInfo(VmProfile vm) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(vm.name, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            _detail('Операционная система', vm.os),
+            _detail('Архитектура', vm.architecture),
+            _detail('Образ', vm.image),
+            _detail('ZIP-архив', vm.archiveName),
+            const SizedBox(height: 16),
+            const Text(
+              'Состояние: профиль создан. Запуск гостевой ОС появится после подключения и проверки VM-движка для этой платформы.',
+              style: TextStyle(color: Colors.orangeAccent),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _deleteMachine(vm);
+                    },
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Удалить профиль'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detail(String title, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 112, child: Text(title, style: const TextStyle(color: Colors.white60))),
+            Expanded(child: Text(value)),
+          ],
+        ),
+      );
+
+  IconData _iconFor(String os) {
+    final value = os.toLowerCase();
+    if (value.contains('android') || value.contains('pixel')) return Icons.phone_android;
+    if (value.contains('windows')) return Icons.desktop_windows;
+    if (value.contains('linux') || value.contains('ubuntu')) return Icons.terminal;
+    return Icons.devices_other;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 20,
+        title: const Row(
+          children: [
+            Icon(Icons.widgets_rounded, color: Color(0xFF91A9FF)),
+            SizedBox(width: 10),
+            Text('SystemBox', style: TextStyle(fontWeight: FontWeight.w800)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'О приложении',
+            onPressed: () => showAboutDialog(
+              context: context,
+              applicationName: 'SystemBox',
+              applicationVersion: '0.1.0',
+              children: const [
+                Text('Менеджер импортированных образов и профилей виртуальных машин.'),
+              ],
+            ),
+            icon: const Icon(Icons.info_outline),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _importing ? null : _importZip,
+        icon: _importing
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.add),
+        label: Text(_importing ? 'Проверка ZIP…' : 'Импортировать ZIP'),
+      ),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(26),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF263B70), Color(0xFF17233F)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Твои системы.\nВ одном месте.',
+                            style: TextStyle(fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
+                        SizedBox(height: 10),
+                        Text('Импортируй ZIP-пакет и создай профиль виртуального устройства.',
+                            style: TextStyle(color: Color(0xFFD4DDF8))),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  Row(
+                    children: [
+                      Text('Мои устройства', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                      const Spacer(),
+                      Text('${_machines.length}', style: const TextStyle(color: Colors.white60)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_machines.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.inventory_2_outlined, size: 44, color: Colors.white54),
+                            const SizedBox(height: 12),
+                            const Text('Пока нет виртуальных устройств', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            const Text('Импортируй ZIP с образом ОС, чтобы создать первый профиль.',
+                                textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
+                            const SizedBox(height: 16),
+                            OutlinedButton.icon(
+                              onPressed: _importing ? null : _importZip,
+                              icon: const Icon(Icons.file_upload_outlined),
+                              label: const Text('Выбрать ZIP'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    ..._machines.map((vm) => Card(
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            leading: CircleAvatar(
+                              backgroundColor: const Color(0xFF29395F),
+                              child: Icon(_iconFor(vm.os), color: const Color(0xFFB8C8FF)),
+                            ),
+                            title: Text(vm.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Text('${vm.os} • ${vm.architecture}\nПрофиль создан · запуск ещё не подключён',
+                                maxLines: 2, overflow: TextOverflow.ellipsis),
+                            isThreeLine: true,
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => _showVmInfo(vm),
+                          ),
+                        )),
+                  const SizedBox(height: 20),
+                  Text('Возможности', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  const Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _FeatureChip(icon: Icons.archive_outlined, label: 'ZIP Import'),
+                      _FeatureChip(icon: Icons.memory, label: 'VM Profiles'),
+                      _FeatureChip(icon: Icons.devices, label: 'Windows + Android'),
+                      _FeatureChip(icon: Icons.security, label: 'Без автозапуска файлов'),
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  const Text(
+                    'Важно: сейчас SystemBox импортирует архивы и сохраняет профили. Для реального запуска гостевых ОС требуется отдельный совместимый виртуализатор.',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _FeatureChip extends StatelessWidget {
+  const _FeatureChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Chip(
+        avatar: Icon(icon, size: 17),
+        label: Text(label),
+        side: BorderSide.none,
+        backgroundColor: const Color(0xFF1B2335),
+      );
+}
