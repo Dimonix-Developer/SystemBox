@@ -452,8 +452,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _configureMachine(VmProfile vm) async {
-    var memoryMb = vm.memoryMb.clamp(512, 4096);
-    var cpuCount = vm.cpuCount.clamp(1, 4);
+    var memoryMb = vm.memoryMb.clamp(512, 4096).toInt();
+    var cpuCount = vm.cpuCount.clamp(1, 4).toInt();
     var resolution = vm.resolution;
     var graphicsMode = vm.graphicsMode;
     var networkEnabled = vm.networkEnabled;
