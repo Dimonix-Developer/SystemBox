@@ -473,9 +473,13 @@ class _HomePageState extends State<HomePage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: Text('Настройки · ${vm.name}'),
-          content: SizedBox(
-            width: 420,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          title: Text('Настройки · ${vm.name}', maxLines: 2, overflow: TextOverflow.ellipsis),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width - 64,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.62,
+            ),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -651,13 +655,16 @@ class _HomePageState extends State<HomePage> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(vm.name, style: Theme.of(context).textTheme.headlineSmall),
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.86),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(vm.name, style: Theme.of(context).textTheme.headlineSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 12),
             _detail('Операционная система', vm.os),
             _detail('Тип устройства', vm.deviceType),
@@ -678,6 +685,18 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _showLaunchNotice(vm);
+                },
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('Запустить'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
                 onPressed: () {
                   Navigator.pop(context);
                   _configureMachine(vm);
@@ -701,8 +720,25 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
-          ],
+              ],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  void _showLaunchNotice(VmProfile vm) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Движок ещё не подключён'),
+        content: Text(
+          'Профиль «${vm.name}» и его настройки сохранены, но эта сборка пока не содержит виртуализатор. Поэтому гостевая система ещё не может загрузиться. Кнопка запуска появится здесь же после интеграции и проверки QEMU.',
+        ),
+        actions: [
+          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно')),
+        ],
       ),
     );
   }
@@ -765,7 +801,12 @@ class _HomePageState extends State<HomePage> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+                padding: EdgeInsets.fromLTRB(
+                  MediaQuery.sizeOf(context).width < 400 ? 12 : 20,
+                  12,
+                  MediaQuery.sizeOf(context).width < 400 ? 12 : 20,
+                  100,
+                ),
                 children: [
                   Container(
                     padding: const EdgeInsets.all(22),
