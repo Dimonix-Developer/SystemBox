@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:archive/archive_io.dart';
+import 'package:path_provider/path_provider.dart';
+import 'vm_engine.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +29,7 @@ class VmProfile {
     this.graphicsMode = 'software',
     this.networkEnabled = true,
     this.deviceType = 'Неизвестное устройство',
+    this.sourcePath = '',
   });
 
   final String id;
@@ -41,6 +45,7 @@ class VmProfile {
   final String graphicsMode;
   final bool networkEnabled;
   final String deviceType;
+  final String sourcePath;
 
   VmProfile copyWith({
     String? os,
@@ -65,6 +70,7 @@ class VmProfile {
         graphicsMode: graphicsMode ?? this.graphicsMode,
         networkEnabled: networkEnabled ?? this.networkEnabled,
         deviceType: deviceType ?? this.deviceType,
+        sourcePath: sourcePath,
       );
 
   Map<String, dynamic> toJson() => {
@@ -81,6 +87,7 @@ class VmProfile {
         'graphicsMode': graphicsMode,
         'networkEnabled': networkEnabled,
         'deviceType': deviceType,
+        'sourcePath': sourcePath,
       };
 
   factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
@@ -97,6 +104,7 @@ class VmProfile {
         graphicsMode: json['graphicsMode'] as String? ?? 'software',
         networkEnabled: json['networkEnabled'] as bool? ?? true,
         deviceType: json['deviceType'] as String? ?? 'Неизвестное устройство',
+        sourcePath: json['sourcePath'] as String? ?? '',
       );
 }
 
@@ -143,6 +151,8 @@ class _HomePageState extends State<HomePage> {
   final List<VmProfile> _machines = [];
   bool _loading = true;
   bool _importing = false;
+  final VmEngine _engine = VmEngine();
+  final Set<String> _running = {};
 
   @override
   void initState() {
@@ -181,6 +191,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _importZip() async {
     if (_importing) return;
     setState(() => _importing = true);
+    InputFileStream? zipInputStream;
     try {
       // Allow the user to choose any file. We classify known VM images and
       // firmware packages instead of pretending every file is bootable.
@@ -195,6 +206,8 @@ class _HomePageState extends State<HomePage> {
       final isZip = lowerName.endsWith('.zip');
 
       String selectedImage = name;
+      String importedImagePath = file.path ?? '';
+      ArchiveFile? zipImageEntry;
       Map<String, dynamic> manifest = {};
       String detectedFormat = _formatLabel(lowerName);
 
@@ -210,14 +223,24 @@ class _HomePageState extends State<HomePage> {
           _showMessage('ZIP-файл пустой.');
           return;
         }
-        // Scan only the ZIP central directory. Never load or decompress the
-        // disk image into RAM just to identify its filename.
-        final scan = await _scanZipDirectory(zipFile);
-        if (scan.entryCount == 0) {
+        // Stream ZIP metadata from disk; selected image bytes are written directly to disk later.
+        zipInputStream = InputFileStream(path);
+        final archive = ZipDecoder().decodeStream(zipInputStream);
+        if (archive.isEmpty) {
           _showMessage('Архив пустой или повреждён.');
           return;
         }
-        final foundImage = scan.imagePath;
+        String? foundImage;
+        const imageExtensions = ['.qcow2','.qcow','.img','.iso','.vhdx','.vhd','.vdi','.vmdk','.raw','.bin','.elf','.ipsw','.dmg','.ovf','.ova','.payload.bin'];
+        for (final entry in archive) {
+          if (!entry.isFile) continue;
+          final normalized = entry.name.replaceAll('\\', '/');
+          if (normalized.startsWith('/') || normalized.split('/').contains('..')) continue;
+          if (foundImage == null && imageExtensions.any(normalized.toLowerCase().endsWith)) {
+            foundImage = normalized;
+            zipImageEntry = entry;
+          }
+        }
         if (foundImage == null) {
           // Firmware and OS packages can have their own internal layouts.
           // Keep the package as an imported item, but mark it as unclassified.
@@ -298,6 +321,16 @@ class _HomePageState extends State<HomePage> {
         _showMessage('Укажи название системы.');
         return;
       }
+      if (isZip && zipImageEntry != null) {
+        final support = await getApplicationSupportDirectory();
+        final imageDir = Directory('${support.path}${Platform.pathSeparator}vm_images');
+        await imageDir.create(recursive: true);
+        final safeName = selectedImage.split('/').last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+        final extracted = File('${imageDir.path}${Platform.pathSeparator}${DateTime.now().microsecondsSinceEpoch}_$safeName');
+        final output = OutputFileStream(extracted.path);
+        try { zipImageEntry.writeContent(output); } finally { output.closeSync(); }
+        importedImagePath = extracted.path;
+      }
       final vm = VmProfile(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         name: profileName,
@@ -306,6 +339,7 @@ class _HomePageState extends State<HomePage> {
         image: selectedImage,
         archiveName: name,
         createdAt: DateTime.now().toIso8601String(),
+        sourcePath: importedImagePath,
       );
       setState(() => _machines.insert(0, vm));
       await _saveMachines();
@@ -315,6 +349,7 @@ class _HomePageState extends State<HomePage> {
     } catch (error) {
       _showMessage('Ошибка импорта: $error');
     } finally {
+      zipInputStream?.closeSync();
       if (mounted) setState(() => _importing = false);
     }
   }
@@ -726,6 +761,28 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _launchVm(VmProfile vm) async {
+    if (!Platform.isWindows) {
+      _showMessage('На Android движок QEMU пока не интегрирован. Запуск доступен только в Windows-сборке.');
+      return;
+    }
+    if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
+      _showMessage('Файл образа недоступен. Импортируй образ повторно.');
+      return;
+    }
+    try {
+      await _engine.start(vm.id, vm.sourcePath, architecture: vm.architecture, memoryMb: vm.memoryMb, cpuCount: vm.cpuCount, networkEnabled: vm.networkEnabled);
+      if (mounted) setState(() => _running.add(vm.id));
+      _showMessage('QEMU запущен. Окно гостевой системы открыто отдельно.');
+    } catch (e) { _showMessage('Не удалось запустить QEMU: $e'); }
+  }
+
+  Future<void> _stopVm(VmProfile vm) async {
+    await _engine.stop(vm.id);
+    if (mounted) setState(() => _running.remove(vm.id));
+    _showMessage('Виртуальная машина остановлена.');
   }
 
   void _showLaunchNotice(VmProfile vm) {
