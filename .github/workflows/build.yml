@@ -62,24 +62,46 @@ jobs:
               Path("android/app/build.gradle"),
           ]
 
-          replacements = [
-              ("compileSdk = flutter.compileSdkVersion", "compileSdk = 36"),
-              ("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36"),
-          ]
-
           for path in candidates:
               if not path.exists():
                   continue
-              source = path.read_text(encoding="utf-8")
-              updated = source
-              for old_value, new_value in replacements:
-                  updated = updated.replace(old_value, new_value)
-              if updated != source:
-                  path.write_text(updated, encoding="utf-8")
-                  print(f"Updated {path} to Android compile SDK 36")
+
+              lines = path.read_text(encoding="utf-8").splitlines()
+              changed = False
+              found = False
+
+              for index, line in enumerate(lines):
+                  stripped = line.strip()
+                  if not (stripped.startswith("compileSdk") or stripped.startswith("compileSdkVersion")):
+                      continue
+
+                  found = True
+                  if "flutter.compileSdkVersion" in line:
+                      lines[index] = line.replace("flutter.compileSdkVersion", "36")
+                      changed = True
+                      break
+
+                  if "=" in line:
+                      left = line.split("=", 1)[0]
+                      lines[index] = left + "= 36"
+                      changed = True
+                      break
+
+                  parts = line.split()
+                  if len(parts) >= 2:
+                      lines[index] = parts[0] + " 36"
+                      changed = True
+                      break
+
+              if found:
+                  if changed:
+                      path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                      print(f"Set Android compile SDK to 36 in {path}")
+                  else:
+                      print(f"Android compile SDK is already explicitly configured in {path}")
                   break
           else:
-              raise SystemExit("Could not find compileSdk declaration in generated Android Gradle file")
+              raise SystemExit("No compileSdk declaration found in generated Android Gradle files")
           PY
 
       - name: Install dependencies
