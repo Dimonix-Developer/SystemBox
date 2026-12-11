@@ -39,6 +39,14 @@ jobs:
         shell: pwsh
         run: choco install unzip -y --no-progress
 
+      - name: Set up bundled QEMU for Windows
+        if: matrix.command == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-qemu
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -120,6 +128,32 @@ jobs:
       - name: Build Windows application
         if: matrix.command == 'windows'
         run: flutter build windows --release
+
+      - name: Bundle QEMU runtime into Windows app
+        if: matrix.command == 'windows'
+        shell: pwsh
+        run: |
+          $bin = 'C:\msys64\mingw64\bin'
+          $share = 'C:\msys64\mingw64\share\qemu'
+          if (-not (Test-Path (Join-Path $bin 'qemu-system-x86_64.exe'))) {
+            throw "QEMU x86_64 executable was not installed at $bin"
+          }
+
+          $app = Join-Path $env:GITHUB_WORKSPACE 'build\windows\x64\runner\Release'
+          $qemuBin = Join-Path $app 'qemu\bin'
+          $qemuShare = Join-Path $app 'qemu\share\qemu'
+          New-Item -ItemType Directory -Force -Path $qemuBin | Out-Null
+          New-Item -ItemType Directory -Force -Path $qemuShare | Out-Null
+
+          # Ship the QEMU executables and their MinGW runtime DLLs beside SystemBox.
+          Copy-Item (Join-Path $bin '*.dll') $qemuBin -Force
+          Copy-Item (Join-Path $bin 'qemu*.exe') $qemuBin -Force
+          if (Test-Path $share) {
+            Copy-Item (Join-Path $share '*') $qemuShare -Recurse -Force
+          }
+
+          & (Join-Path $qemuBin 'qemu-system-x86_64.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled QEMU smoke check failed.' }
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
