@@ -17,6 +17,25 @@ if not root.exists() or not qube.exists() or not apk.exists():
 # manifests, Java sources and version data files.
 shutil.copytree(qube / "qube-android-lib", root / "qube-android-lib", dirs_exist_ok=True)
 
+# The QubeVM library ships prebuilt JNI binaries in the release APK, so this
+# source module does not need to invoke the NDK during Gradle compilation.
+lib_gradle = root / "qube-android-lib" / "build.gradle"
+lib_text = lib_gradle.read_text(encoding="utf-8")
+lib_text = re.sub(r"^\s*ndkVersion\s*=\s*rootProject\.ext\.ndkVersion\s*$", "", lib_text, flags=re.M)
+lib_gradle.write_text(lib_text, encoding="utf-8")
+
+# Use SystemBox's installed package id when QubeVM reads package metadata.
+application_java = root / "qube-android-lib" / "src" / "main" / "java" / "com" / "max2idea" / "android" / "qube" / "main" / "QubeApplication.java"
+if application_java.exists():
+    source = application_java.read_text(encoding="utf-8")
+    source = re.sub(
+        r"Package packageObject = context.getClass\(\).getPackage\(\);\s*String packageName = packageObject != null && packageObject.getName\(\) != null\s*\? packageObject.getName\(\) : context.getPackageName\(\);",
+        "String packageName = context.getPackageName();",
+        source,
+    )
+    application_java.write_text(source, encoding="utf-8")
+
+
 # The QubeVM launcher Activity is the Android-side entry point to its native QEMU.
 app_main = root / "app" / "src" / "main"
 java_src = qube / "qube-android-app" / "src" / "main" / "java"
