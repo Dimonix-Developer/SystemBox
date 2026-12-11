@@ -570,8 +570,8 @@ class _HomePageState extends State<HomePage> {
       _showMessage('На этом устройстве Windows QEMU не запускается. Android-движок ещё не интегрирован.');
       return;
     }
-    if (vm.sourcePath.isEmpty || vm.archiveName.toLowerCase().endsWith('.zip')) {
-      _showMessage('Сначала импортируй ISO или виртуальный диск напрямую. ZIP пока можно только хранить в библиотеке.');
+    if (vm.sourcePath.isEmpty) {
+      _showMessage('В профиле нет извлечённого файла образа. Импортируй ISO или виртуальный диск.');
       return;
     }
 
@@ -617,7 +617,7 @@ class _HomePageState extends State<HomePage> {
     }
     final args = <String>[
       '-machine', 'pc',
-      '-m', '2048',
+      '-m', '1536',
       '-smp', '2',
       '-nic', 'user,model=e1000',
       if (ext == 'iso') ...[
@@ -706,7 +706,7 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Windows: QEMU x86_64. ZIP-образ извлекается в хранилище приложения; для ISO автоматически создаётся виртуальный диск 32 ГБ. Android, ARM, macOS и iOS пока не запускаются этим backend.',
+              'Windows: QEMU x86_64. Образы из ZIP извлекаются в хранилище приложения; для ISO автоматически создаётся виртуальный диск 32 ГБ. Android, ARM, macOS и iOS пока не запускаются этим backend.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
