@@ -20,6 +20,11 @@ class VmProfile {
     required this.image,
     required this.archiveName,
     required this.createdAt,
+    this.memoryMb = 1024,
+    this.cpuCount = 2,
+    this.resolution = '1280x720',
+    this.graphicsMode = 'software',
+    this.networkEnabled = true,
   });
 
   final String id;
@@ -29,6 +34,32 @@ class VmProfile {
   final String image;
   final String archiveName;
   final String createdAt;
+  final int memoryMb;
+  final int cpuCount;
+  final String resolution;
+  final String graphicsMode;
+  final bool networkEnabled;
+
+  VmProfile copyWith({
+    int? memoryMb,
+    int? cpuCount,
+    String? resolution,
+    String? graphicsMode,
+    bool? networkEnabled,
+  }) => VmProfile(
+        id: id,
+        name: name,
+        os: os,
+        architecture: architecture,
+        image: image,
+        archiveName: archiveName,
+        createdAt: createdAt,
+        memoryMb: memoryMb ?? this.memoryMb,
+        cpuCount: cpuCount ?? this.cpuCount,
+        resolution: resolution ?? this.resolution,
+        graphicsMode: graphicsMode ?? this.graphicsMode,
+        networkEnabled: networkEnabled ?? this.networkEnabled,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -38,6 +69,11 @@ class VmProfile {
         'image': image,
         'archiveName': archiveName,
         'createdAt': createdAt,
+        'memoryMb': memoryMb,
+        'cpuCount': cpuCount,
+        'resolution': resolution,
+        'graphicsMode': graphicsMode,
+        'networkEnabled': networkEnabled,
       };
 
   factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
@@ -48,6 +84,11 @@ class VmProfile {
         image: json['image'] as String,
         archiveName: json['archiveName'] as String,
         createdAt: json['createdAt'] as String,
+        memoryMb: (json['memoryMb'] as num?)?.toInt() ?? 1024,
+        cpuCount: (json['cpuCount'] as num?)?.toInt() ?? 2,
+        resolution: json['resolution'] as String? ?? '1280x720',
+        graphicsMode: json['graphicsMode'] as String? ?? 'software',
+        networkEnabled: json['networkEnabled'] as bool? ?? true,
       );
 }
 
@@ -410,6 +451,130 @@ class _HomePageState extends State<HomePage> {
     await _saveMachines();
   }
 
+  Future<void> _configureMachine(VmProfile vm) async {
+    var memoryMb = vm.memoryMb.clamp(512, 4096);
+    var cpuCount = vm.cpuCount.clamp(1, 4);
+    var resolution = vm.resolution;
+    var graphicsMode = vm.graphicsMode;
+    var networkEnabled = vm.networkEnabled;
+
+    final updated = await showDialog<VmProfile>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Настройки · ${vm.name}'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Оперативная память')),
+                      Text('${memoryMb} МБ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                  Slider(
+                    value: memoryMb.toDouble(),
+                    min: 512,
+                    max: 4096,
+                    divisions: 7,
+                    label: '${memoryMb} МБ',
+                    onChanged: (value) => setDialogState(() => memoryMb = value.round()),
+                  ),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Количество ядер CPU')),
+                      Text('$cpuCount', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                  Slider(
+                    value: cpuCount.toDouble(),
+                    min: 1,
+                    max: 4,
+                    divisions: 3,
+                    label: '$cpuCount',
+                    onChanged: (value) => setDialogState(() => cpuCount = value.round()),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Разрешение экрана'),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    value: resolution,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(value: '800x600', child: Text('800 × 600')),
+                      DropdownMenuItem(value: '1024x768', child: Text('1024 × 768')),
+                      DropdownMenuItem(value: '1280x720', child: Text('1280 × 720')),
+                      DropdownMenuItem(value: '1920x1080', child: Text('1920 × 1080')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setDialogState(() => resolution = value);
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Графика'),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    value: graphicsMode,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(value: 'software', child: Text('Программная (совместимая)')),
+                      DropdownMenuItem(value: 'accelerated', child: Text('Ускоренная (если поддерживается)')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setDialogState(() => graphicsMode = value);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Сетевое подключение'),
+                    value: networkEnabled,
+                    onChanged: (value) => setDialogState(() => networkEnabled = value),
+                  ),
+                  const Text(
+                    'Эти параметры сохраняются в профиле. Доступность графического ускорения зависит от подключённого движка и устройства.',
+                    style: TextStyle(fontSize: 12, color: Colors.white60),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(
+                dialogContext,
+                vm.copyWith(
+                  memoryMb: memoryMb,
+                  cpuCount: cpuCount,
+                  resolution: resolution,
+                  graphicsMode: graphicsMode,
+                  networkEnabled: networkEnabled,
+                ),
+              ),
+              child: const Text('Сохранить'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (updated == null || !mounted) return;
+    final index = _machines.indexWhere((item) => item.id == vm.id);
+    if (index < 0) return;
+    setState(() => _machines[index] = updated);
+    await _saveMachines();
+    _showMessage('Настройки «${vm.name}» сохранены.');
+  }
+
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -433,12 +598,29 @@ class _HomePageState extends State<HomePage> {
             _detail('Архитектура', vm.architecture),
             _detail('Образ', vm.image),
             _detail('ZIP-архив', vm.archiveName),
+            _detail('ОЗУ', '${vm.memoryMb} МБ'),
+            _detail('CPU', '${vm.cpuCount} ядра'),
+            _detail('Экран', vm.resolution),
+            _detail('Графика', vm.graphicsMode == 'accelerated' ? 'Ускоренная' : 'Программная'),
+            _detail('Сеть', vm.networkEnabled ? 'Включена' : 'Выключена'),
             const SizedBox(height: 16),
             const Text(
-              'Состояние: профиль создан. Запуск гостевой ОС появится после подключения и проверки VM-движка для этой платформы.',
+              'Профиль готов. Для запуска внутри приложения ещё требуется встроенный QEMU-движок для Android; текущая сборка пока его не содержит.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _configureMachine(vm);
+                },
+                icon: const Icon(Icons.tune),
+                label: const Text('Настроить виртуальную машину'),
+              ),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -580,7 +762,7 @@ class _HomePageState extends State<HomePage> {
                               child: Icon(_iconFor(vm.os), color: const Color(0xFFB8C8FF)),
                             ),
                             title: Text(vm.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('${vm.os} • ${vm.architecture}\nПрофиль создан · запуск ещё не подключён',
+                            subtitle: Text('${vm.os} • ${vm.architecture}\n${vm.memoryMb} МБ RAM · ${vm.cpuCount} CPU · профиль готов',
                                 maxLines: 2, overflow: TextOverflow.ellipsis),
                             isThreeLine: true,
                             trailing: const Icon(Icons.chevron_right),
