@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +23,7 @@ class VmProfile {
     required this.archiveName,
     required this.sourcePath,
     required this.createdAt,
+    this.diskPath = '',
   });
 
   final String id;
@@ -32,6 +34,7 @@ class VmProfile {
   final String archiveName;
   final String sourcePath;
   final String createdAt;
+  final String diskPath;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -42,6 +45,7 @@ class VmProfile {
         'archiveName': archiveName,
         'sourcePath': sourcePath,
         'createdAt': createdAt,
+        'diskPath': diskPath,
       };
 
   factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
@@ -53,6 +57,7 @@ class VmProfile {
         archiveName: json['archiveName'] as String,
         sourcePath: json['sourcePath'] as String? ?? '',
         createdAt: json['createdAt'] as String,
+        diskPath: json['diskPath'] as String? ?? '',
       );
 }
 
@@ -284,6 +289,8 @@ class _HomePageState extends State<HomePage> {
       String selectedImage = name;
       Map<String, dynamic> manifest = {};
       String detectedFormat = _formatLabel(lowerName);
+      List<int>? zipImageBytes;
+      String? zipImageEntry;
 
       if (isZip) {
         final path = file.path;
@@ -335,6 +342,8 @@ class _HomePageState extends State<HomePage> {
           }
           if (foundImage == null && imageExtensions.any(lower.endsWith)) {
             foundImage = normalized;
+            zipImageEntry = normalized;
+            zipImageBytes = entry.content as List<int>;
           }
         }
         if (foundImage == null) {
@@ -417,6 +426,19 @@ class _HomePageState extends State<HomePage> {
         _showMessage('Укажи название системы.');
         return;
       }
+      var importedSourcePath = isZip ? '' : (file.path ?? '');
+      if (isZip && zipImageBytes != null && zipImageEntry != null) {
+        final supportDirectory = await getApplicationSupportDirectory();
+        final importDirectory = Directory(
+          supportDirectory.path + Platform.pathSeparator + 'imports' +
+          Platform.pathSeparator + DateTime.now().microsecondsSinceEpoch.toString(),
+        );
+        await importDirectory.create(recursive: true);
+        final safeName = zipImageEntry.split('/').last;
+        final extractedImage = File(importDirectory.path + Platform.pathSeparator + safeName);
+        await extractedImage.writeAsBytes(zipImageBytes, flush: true);
+        importedSourcePath = extractedImage.path;
+      }
       final vm = VmProfile(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         name: profileName,
@@ -424,7 +446,7 @@ class _HomePageState extends State<HomePage> {
         architecture: guessedArch,
         image: selectedImage,
         archiveName: name,
-        sourcePath: isZip ? '' : (file.path ?? ''),
+        sourcePath: importedSourcePath,
         createdAt: DateTime.now().toIso8601String(),
       );
       setState(() => _machines.insert(0, vm));
@@ -493,6 +515,56 @@ class _HomePageState extends State<HomePage> {
   }
 
 
+
+  Future<String?> _ensureVmDisk(VmProfile vm, String qemuPath) async {
+    if (vm.diskPath.isNotEmpty && await File(vm.diskPath).exists()) {
+      return vm.diskPath;
+    }
+    final qemuImg = File(qemuPath).parent.path +
+        Platform.pathSeparator + 'qemu-img.exe';
+    if (!await File(qemuImg).exists()) {
+      _showMessage('Не найден qemu-img.exe. Переустанови QEMU или выбери полную папку установки.');
+      return null;
+    }
+    final supportDirectory = await getApplicationSupportDirectory();
+    final vmDirectory = Directory(
+      supportDirectory.path + Platform.pathSeparator + 'virtual-machines' +
+      Platform.pathSeparator + vm.id,
+    );
+    await vmDirectory.create(recursive: true);
+    final disk = File(vmDirectory.path + Platform.pathSeparator + 'system-disk.qcow2');
+    final result = await Process.run(
+      qemuImg,
+      ['create', '-f', 'qcow2', disk.path, '32G'],
+      runInShell: false,
+      environment: {
+        ...Platform.environment,
+        'PATH': File(qemuPath).parent.path + ';' + (Platform.environment['PATH'] ?? ''),
+      },
+    );
+    if (result.exitCode != 0 || !await disk.exists()) {
+      _showMessage('Не удалось создать виртуальный диск. Проверь установку QEMU и свободное место.');
+      return null;
+    }
+    final updated = VmProfile(
+      id: vm.id,
+      name: vm.name,
+      os: vm.os,
+      architecture: vm.architecture,
+      image: vm.image,
+      archiveName: vm.archiveName,
+      sourcePath: vm.sourcePath,
+      createdAt: vm.createdAt,
+      diskPath: disk.path,
+    );
+    final index = _machines.indexWhere((item) => item.id == vm.id);
+    if (index >= 0) {
+      setState(() => _machines[index] = updated);
+      await _saveMachines();
+    }
+    return disk.path;
+  }
+
   Future<void> _startVm(VmProfile vm) async {
     if (!Platform.isWindows) {
       _showMessage('На этом устройстве Windows QEMU не запускается. Android-движок ещё не интегрирован.');
@@ -538,14 +610,23 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    String? installDisk;
+    if (ext == 'iso') {
+      installDisk = await _ensureVmDisk(vm, qemu);
+      if (installDisk == null) return;
+    }
     final args = <String>[
-      '-machine', 'q35',
+      '-machine', 'pc',
       '-m', '2048',
       '-smp', '2',
       '-nic', 'user,model=e1000',
-      if (ext == 'iso') ...['-cdrom', vm.sourcePath, '-boot', 'order=d'],
+      if (ext == 'iso') ...[
+        '-drive', 'file=' + installDisk! + ',format=qcow2,if=ide',
+        '-cdrom', vm.sourcePath,
+        '-boot', 'order=d',
+      ],
       if (diskFormats.contains(ext))
-        ...['-drive', 'file=${vm.sourcePath},format=${_qemuFormat(ext)},if=virtio'],
+        ...['-drive', 'file=' + vm.sourcePath + ',format=' + _qemuFormat(ext) + ',if=ide'],
       '-display', 'sdl',
     ];
 
@@ -625,7 +706,7 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Windows: QEMU x86_64 для ISO и виртуальных дисков. Установи QEMU кнопкой загрузки или выбери qemu-system-x86_64.exe вручную. ZIP, Android, ARM, macOS и iOS пока не запускаются этим backend.',
+              'Windows: QEMU x86_64. ZIP-образ извлекается в хранилище приложения; для ISO автоматически создаётся виртуальный диск 32 ГБ. Android, ARM, macOS и iOS пока не запускаются этим backend.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
