@@ -381,7 +381,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     try {
-      await _engine.start(vm.id, vm.sourcePath, memoryMb: memoryMb, cpuCount: cpuCount);
+      await _engine.start(vm.id, vm.sourcePath, architecture: vm.architecture, memoryMb: memoryMb, cpuCount: cpuCount);
       if (mounted) setState(() => _running.add(vm.id));
       _showMessage('QEMU запущен для «${vm.name}».');
     } catch (e) {
