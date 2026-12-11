@@ -131,7 +131,7 @@ class _HomePageState extends State<HomePage> {
     final pathValue = Platform.environment['PATH'] ?? '';
     for (final folder in pathValue.split(';')) {
       if (folder.trim().isNotEmpty) {
-        candidates.add('\${folder.trim()}\\qemu-system-x86_64.exe');
+        candidates.add(folder.trim() + r'\qemu-system-x86_64.exe');
       }
     }
     final programFiles = Platform.environment['ProgramFiles'] ?? r'C:\Program Files';
