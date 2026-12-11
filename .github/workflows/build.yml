@@ -1,0 +1,60 @@
+name: Build SystemBox
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: Android APK
+            runner: ubuntu-latest
+            command: apk
+            artifact: systembox-android-apk
+            file: build/app/outputs/flutter-apk/app-release.apk
+          - target: Windows
+            runner: windows-latest
+            command: windows
+            artifact: systembox-windows
+            file: build/windows/x64/runner/Release
+
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate native platform projects
+        run: flutter create --platforms=android,windows --project-name systembox .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Android APK
+        if: matrix.command == 'apk'
+        run: flutter build apk --release
+
+      - name: Build Windows application
+        if: matrix.command == 'windows'
+        run: flutter build windows --release
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
