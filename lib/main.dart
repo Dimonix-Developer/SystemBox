@@ -625,7 +625,7 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Windows: QEMU x86_64 для ISO и виртуальных дисков. Android, ARM-образы и ZIP-пакеты пока не запускаются. QEMU можно найти автоматически или выбрать через настройки.',
+              'Windows: QEMU x86_64 для ISO и виртуальных дисков. Установи QEMU кнопкой загрузки или выбери qemu-system-x86_64.exe вручную. ZIP, Android, ARM, macOS и iOS пока не запускаются этим backend.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
