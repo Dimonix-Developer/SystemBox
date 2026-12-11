@@ -108,8 +108,8 @@ jobs:
         shell: bash
         run: |
           git clone --depth 1 --branch 7.1.7 https://github.com/rhn-1k/QubeVM.git /tmp/QubeVM
-          curl --fail --location --retry 3 \\
-            https://github.com/rhn-1k/QubeVM/releases/download/7.1.7/qube-q11.1.4-android-arm64-v8a-release.apk \\
+          curl --fail --location --retry 3 \
+            https://github.com/rhn-1k/QubeVM/releases/download/7.1.7/qube-q11.1.4-android-arm64-v8a-release.apk \
             --output /tmp/qubevm-arm64.apk
           python .github/scripts/integrate_qube.py /tmp/QubeVM /tmp/qubevm-arm64.apk
 
