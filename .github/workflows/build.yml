@@ -149,20 +149,49 @@ jobs:
             throw 'Windows executable was not produced.'
           }
 
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+          $vswhere = Join-Path $programFilesX86 'Microsoft Visual Studio/Installer/vswhere.exe'
           if (-not (Test-Path $vswhere)) {
-            throw 'Visual Studio Installer vswhere.exe was not found on the Windows runner.'
+            throw 'Visual Studio Installer vswhere.exe was not found.'
           }
 
-          $redistRoot = & $vswhere -latest -products '*' -property installationPath
-          if (-not $redistRoot) {
-            throw 'Visual Studio installation was not found.'
-          }
-
-          $crtRoot = Join-Path $redistRoot 'VC/Redist/MSVC'
+          $vsRoot = & $vswhere -latest -products '*' -property installationPath
+          $crtRoot = Join-Path $vsRoot 'VC/Redist/MSVC'
           $crt = Get-ChildItem -Path $crtRoot -Filter 'vcruntime140.dll' -Recurse -File |
-            Where-Object { $_.FullName -match '[\\/]x64[\\/]Microsoft\.VC[0-9]+\.CRT[\\/]vcruntime140\.dll        if: matrix.command == 'linux'
-        run: flutter build linux --release
+            Where-Object { $_.FullName.Contains('\x64\Microsoft.VC') } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
+          if (-not $crt) {
+            throw 'The x64 Microsoft Visual C++ runtime files were not found.'
+          }
+
+          $runtimeNames = @(
+            'concrt140.dll',
+            'msvcp140.dll',
+            'msvcp140_1.dll',
+            'msvcp140_2.dll',
+            'msvcp140_atomic_wait.dll',
+            'vccorlib140.dll',
+            'vcruntime140.dll',
+            'vcruntime140_1.dll'
+          )
+
+          foreach ($name in $runtimeNames) {
+            $source = Join-Path $crt.Directory.FullName $name
+            if (Test-Path $source) {
+              Copy-Item $source $release -Force
+            }
+          }
+
+          foreach ($name in @('flutter_windows.dll', 'systembox.exe', 'vcruntime140.dll', 'msvcp140.dll')) {
+            if (-not (Test-Path (Join-Path $release $name))) {
+              throw "Required Windows runtime file is missing from package: $name"
+            }
+          }
+
+          Write-Host "Bundled x64 MSVC runtime from $($crt.Directory.FullName)"
+          Get-ChildItem $release -File | Select-Object Name, Length
 
       - name: Build macOS application
         if: matrix.command == 'macos'
