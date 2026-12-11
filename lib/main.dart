@@ -133,67 +133,100 @@ class _HomePageState extends State<HomePage> {
     if (_importing) return;
     setState(() => _importing = true);
     try {
+      // Allow the user to choose any file. We classify known VM images and
+      // firmware packages instead of pretending every file is bootable.
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['zip'],
+        type: FileType.any,
         withData: true,
       );
       if (result == null || result.files.isEmpty) return;
       final file = result.files.single;
+      final name = file.name;
+      final lowerName = name.toLowerCase();
       final bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
-        _showMessage('Не удалось прочитать ZIP-файл.');
-        return;
-      }
-      if (bytes.length > 512 * 1024 * 1024) {
-        _showMessage('Архив больше лимита прототипа (512 МБ).');
-        return;
-      }
+      final isZip = lowerName.endsWith('.zip');
 
-      final archive = ZipDecoder().decodeBytes(Uint8List.fromList(bytes));
-      if (archive.isEmpty) {
-        _showMessage('Архив пустой или имеет неподдерживаемый формат.');
-        return;
-      }
-      if (archive.length > 5000) {
-        _showMessage('В архиве слишком много файлов.');
-        return;
-      }
-
-      final imageExtensions = ['.qcow2', '.img', '.iso', '.vhdx', '.vdi', '.raw'];
-      String? imagePath;
+      String selectedImage = name;
       Map<String, dynamic> manifest = {};
-      for (final entry in archive) {
-        if (!entry.isFile) continue;
-        final normalized = entry.name.replaceAll('\\', '/');
-        if (normalized.split('/').contains('..') || normalized.startsWith('/')) {
-          continue;
+      String detectedFormat = _formatLabel(lowerName);
+
+      if (isZip) {
+        if (bytes == null || bytes.isEmpty) {
+          _showMessage('Не удалось прочитать ZIP-файл.');
+          return;
         }
-        final lower = normalized.toLowerCase();
-        if (lower.endsWith('systembox.json')) {
-          try {
-            manifest = jsonDecode(utf8.decode(entry.content as List<int>))
-                as Map<String, dynamic>;
-          } catch (_) {
-            _showMessage('Файл systembox.json повреждён. Можно продолжить без него.');
+        if (bytes.length > 512 * 1024 * 1024) {
+          _showMessage('ZIP больше лимита прототипа (512 МБ).');
+          return;
+        }
+        final archive = ZipDecoder().decodeBytes(Uint8List.fromList(bytes));
+        if (archive.isEmpty) {
+          _showMessage('Архив пустой или повреждён.');
+          return;
+        }
+        if (archive.length > 5000) {
+          _showMessage('В архиве слишком много файлов.');
+          return;
+        }
+
+        final imageExtensions = [
+          '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
+          '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
+          '.dmg', '.ovf', '.ova', '.payload.bin'
+        ];
+        String? foundImage;
+        for (final entry in archive) {
+          if (!entry.isFile) continue;
+          final normalized = entry.name.replaceAll('\\', '/');
+          if (normalized.split('/').contains('..') || normalized.startsWith('/')) {
+            continue;
+          }
+          final lower = normalized.toLowerCase();
+          if (lower.endsWith('systembox.json')) {
+            try {
+              manifest = jsonDecode(utf8.decode(entry.content as List<int>))
+                  as Map<String, dynamic>;
+            } catch (_) {
+              _showMessage('systembox.json повреждён; продолжаем без метаданных.');
+            }
+          }
+          if (foundImage == null && imageExtensions.any(lower.endsWith)) {
+            foundImage = normalized;
           }
         }
-        if (imagePath == null && imageExtensions.any(lower.endsWith)) {
-          imagePath = normalized;
+        if (foundImage == null) {
+          // Firmware and OS packages can have their own internal layouts.
+          // Keep the package as an imported item, but mark it as unclassified.
+          if (lowerName.endsWith('.ipsw')) {
+            selectedImage = name;
+            detectedFormat = 'Apple IPSW firmware package';
+          } else {
+            _showMessage('В ZIP не найден известный образ. Добавить архив как пакет без проверки загрузки?');
+            return;
+          }
+        } else {
+          selectedImage = foundImage;
+          detectedFormat = _formatLabel(foundImage.toLowerCase());
+        }
+      } else {
+        const supported = [
+          '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
+          '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
+          '.dmg', '.ovf', '.ova', '.tar', '.gz', '.xz'
+        ];
+        if (!supported.any(lowerName.endsWith)) {
+          _showMessage(
+            'Файл выбран, но его формат пока не распознаётся как образ ОС или пакет прошивки. '
+            'Можно добавить поддержку формата позже.',
+          );
+          return;
         }
       }
 
-      if (imagePath == null) {
-        _showMessage(
-          'В ZIP не найден поддерживаемый образ (.qcow2, .img, .iso, .vhdx, .vdi или .raw).',
-        );
-        return;
-      }
-
-      final guessedOs = _guessOs(imagePath, manifest);
+      final guessedOs = _guessOs(selectedImage, manifest);
       final guessedArch = (manifest['architecture'] ?? 'Не определена').toString();
-      final suggestedName = (manifest['name'] ?? file.name.replaceAll(
-        RegExp(r'\.zip$', caseSensitive: false),
+      final suggestedName = (manifest['name'] ?? name.replaceAll(
+        RegExp(r'\.(zip|iso|img|qcow2|vhdx|vdi|vmdk|ipsw|dmg)$', caseSensitive: false),
         '',
       )).toString();
 
@@ -202,22 +235,23 @@ class _HomePageState extends State<HomePage> {
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Создать виртуальное устройство?'),
+          title: const Text('Добавить систему?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Система: $guessedOs'),
+              Text('Тип: $guessedOs'),
+              Text('Формат: $detectedFormat'),
               Text('Архитектура: $guessedArch'),
-              Text('Образ: $imagePath'),
+              Text('Файл образа: $selectedImage'),
               const SizedBox(height: 16),
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(labelText: 'Название устройства'),
+                decoration: const InputDecoration(labelText: 'Название системы'),
               ),
               const SizedBox(height: 8),
               const Text(
-                'Пока будет создан профиль. Для фактической загрузки ОС нужен совместимый VM-движок.',
+                'Импорт поддерживает разные типы файлов, но фактический запуск зависит от совместимого движка и формата образа. Apple IPSW не является готовым образом виртуальной машины.',
                 style: TextStyle(fontSize: 12, color: Colors.orangeAccent),
               ),
             ],
@@ -229,36 +263,64 @@ class _HomePageState extends State<HomePage> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Создать'),
+              child: const Text('Добавить'),
             ),
           ],
         ),
       );
       if (accepted != true || !mounted) return;
-      final name = nameController.text.trim();
-      if (name.isEmpty) {
-        _showMessage('Укажи название устройства.');
+      final profileName = nameController.text.trim();
+      if (profileName.isEmpty) {
+        _showMessage('Укажи название системы.');
         return;
       }
       final vm = VmProfile(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
-        name: name,
+        name: profileName,
         os: guessedOs,
         architecture: guessedArch,
-        image: imagePath,
-        archiveName: file.name,
+        image: selectedImage,
+        archiveName: name,
         createdAt: DateTime.now().toIso8601String(),
       );
       setState(() => _machines.insert(0, vm));
       await _saveMachines();
-      _showMessage('Профиль «$name» создан.');
+      _showMessage('«$profileName» добавлена в библиотеку систем.');
     } on FormatException {
-      _showMessage('Не удалось прочитать ZIP. Проверь архив.');
+      _showMessage('Не удалось прочитать файл. Проверь его целостность.');
     } catch (error) {
       _showMessage('Ошибка импорта: $error');
     } finally {
       if (mounted) setState(() => _importing = false);
     }
+  }
+
+  String _formatLabel(String name) {
+    final formats = <String, String>{
+      '.qcow2': 'QEMU QCOW2 disk',
+      '.qcow': 'QEMU QCOW disk',
+      '.img': 'Raw disk image',
+      '.iso': 'Bootable ISO image',
+      '.vhdx': 'Hyper-V virtual disk',
+      '.vhd': 'Virtual hard disk',
+      '.vdi': 'VirtualBox disk',
+      '.vmdk': 'VMware virtual disk',
+      '.raw': 'Raw disk image',
+      '.bin': 'Binary firmware/image',
+      '.elf': 'ELF boot image',
+      '.ipsw': 'Apple IPSW firmware package',
+      '.dmg': 'Apple disk image',
+      '.ovf': 'Open Virtualization Format',
+      '.ova': 'Open Virtualization Appliance',
+      '.tar': 'TAR archive',
+      '.gz': 'GZIP archive',
+      '.xz': 'XZ archive',
+      '.zip': 'ZIP package',
+    };
+    for (final entry in formats.entries) {
+      if (name.endsWith(entry.key)) return entry.value;
+    }
+    return 'Неизвестный формат';
   }
 
   String _guessOs(String image, Map<String, dynamic> manifest) {
@@ -378,7 +440,7 @@ class _HomePageState extends State<HomePage> {
         icon: _importing
             ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.add),
-        label: Text(_importing ? 'Проверка ZIP…' : 'Импортировать ZIP'),
+        label: Text(_importing ? 'Проверка файла…' : 'Добавить систему'),
       ),
       body: SafeArea(
         child: _loading
@@ -402,7 +464,7 @@ class _HomePageState extends State<HomePage> {
                         Text('Твои системы.\nВ одном месте.',
                             style: TextStyle(fontSize: 27, height: 1.15, fontWeight: FontWeight.w800)),
                         SizedBox(height: 10),
-                        Text('Импортируй ZIP-пакет и создай профиль виртуального устройства.',
+                        Text('Импортируй образ или архив операционной системы и добавь его в библиотеку.',
                             style: TextStyle(color: Color(0xFFD4DDF8))),
                       ],
                     ),
@@ -426,13 +488,13 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(height: 12),
                             const Text('Пока нет виртуальных устройств', style: TextStyle(fontWeight: FontWeight.w700)),
                             const SizedBox(height: 6),
-                            const Text('Импортируй ZIP с образом ОС, чтобы создать первый профиль.',
+                            const Text('Выбери образ или архив ОС, чтобы добавить первую систему.',
                                 textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
                             const SizedBox(height: 16),
                             OutlinedButton.icon(
                               onPressed: _importing ? null : _importZip,
                               icon: const Icon(Icons.file_upload_outlined),
-                              label: const Text('Выбрать ZIP'),
+                              label: const Text('Выбрать файл'),
                             ),
                           ],
                         ),
@@ -461,7 +523,7 @@ class _HomePageState extends State<HomePage> {
                     spacing: 10,
                     runSpacing: 10,
                     children: [
-                      _FeatureChip(icon: Icons.archive_outlined, label: 'ZIP Import'),
+                      _FeatureChip(icon: Icons.file_open_outlined, label: 'Много форматов'),
                       _FeatureChip(icon: Icons.memory, label: 'VM Profiles'),
                       _FeatureChip(icon: Icons.devices, label: 'Windows + Android'),
                       _FeatureChip(icon: Icons.security, label: 'Без автозапуска файлов'),
