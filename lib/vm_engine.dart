@@ -3,7 +3,7 @@ import 'dart:io';
 /// Initial Windows QEMU process backend. Android requires a separate native
 /// QEMU build and an in-app display/input bridge and is not enabled here.
 class VmEngine {
-  final Map<String, Process> _processes = {};
+  final Map<String, int> _processes = {};
 
   ({String executable, String machine}) _target(String value) {
     final arch = value.toLowerCase();
@@ -22,7 +22,7 @@ class VmEngine {
     }
     final result = await Process.run('where.exe', [name]);
     if (result.exitCode == 0) {
-      final paths = result.stdout.toString().split(RegExp(r'\\r?\\n')).where((x) => x.trim().isNotEmpty);
+      final paths = result.stdout.toString().split(RegExp(r'\r?\n')).where((x) => x.trim().isNotEmpty);
       if (paths.isNotEmpty) return paths.first.trim();
     }
     throw Exception('QEMU не найден. Установи QEMU для Windows и добавь папку с qemu-system в PATH либо положи её в папку qemu рядом с SystemBox.');
@@ -46,14 +46,12 @@ class VmEngine {
     }
     args.addAll(['-display','sdl']);
     final process = await Process.start(executable,args, mode: ProcessStartMode.detached);
-    _processes[id] = process;
-    process.exitCode.then((_) => _processes.remove(id));
+    _processes[id] = process.pid;
   }
 
   Future<void> stop(String id) async {
-    final process = _processes.remove(id);
-    if (process == null) return;
-    process.kill();
-    await process.exitCode;
+    final pid = _processes.remove(id);
+    if (pid == null) return;
+    Process.killPid(pid);
   }
 }
