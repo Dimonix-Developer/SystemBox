@@ -184,7 +184,7 @@ class _HomePageState extends State<HomePage> {
         final imageExtensions = [
           '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
           '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
-          '.dmg', '.ovf', '.ova', '.payload.bin'
+          '.dmg', '.ovf', '.ova', '.payload.bin', '.simg', '.sparsechunk', '.vhd', '.vdi', '.vmdk', '.tar', '.gz', '.xz', '.7z'
         ];
         String? foundImage;
         for (final entry in archive) {
@@ -224,7 +224,7 @@ class _HomePageState extends State<HomePage> {
         const supported = [
           '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
           '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
-          '.dmg', '.ovf', '.ova', '.tar', '.gz', '.xz'
+          '.dmg', '.ovf', '.ova', '.tar', '.gz', '.xz', '.7z', '.simg', '.sparsechunk', '.ab', '.zip', '.apk', '.aab', '.wim', '.esd', '.vbox'
         ];
         if (!supported.any(lowerName.endsWith)) {
           _showMessage(
@@ -328,6 +328,16 @@ class _HomePageState extends State<HomePage> {
       '.tar': 'TAR archive',
       '.gz': 'GZIP archive',
       '.xz': 'XZ archive',
+      '.7z': '7-Zip archive',
+      '.simg': 'Android sparse system image',
+      '.sparsechunk': 'Android sparse image chunk',
+      '.ab': 'Android backup archive',
+      '.apk': 'Android application package (not an OS image)',
+      '.aab': 'Android app bundle (not an OS image)',
+      '.wim': 'Windows Imaging Format',
+      '.esd': 'Windows electronic software download image',
+      '.vbox': 'VirtualBox machine configuration',
+      '.payload.bin': 'Android OTA payload image',
       '.zip': 'ZIP package',
     };
     for (final entry in formats.entries) {
@@ -340,9 +350,13 @@ class _HomePageState extends State<HomePage> {
     final declared = manifest['os']?.toString();
     if (declared != null && declared.isNotEmpty) return declared;
     final value = image.toLowerCase();
-    if (value.contains('android') || value.contains('pixel')) return 'Android';
-    if (value.contains('windows')) return 'Windows';
-    if (value.contains('ubuntu') || value.contains('linux')) return 'Linux';
+    if (value.contains('android') || value.contains('pixel') || value.contains('lineage') || value.contains('aosp')) return 'Android';
+    if (value.contains('iphone') || value.contains('ipad') || value.contains('ios') || value.endsWith('.ipsw')) return 'iOS / Apple firmware';
+    if (value.contains('macos') || value.contains('mac os') || value.contains('darwin')) return 'macOS';
+    if (value.contains('windows') || value.endsWith('.wim') || value.endsWith('.esd')) return 'Windows';
+    if (value.contains('ubuntu') || value.contains('debian') || value.contains('fedora') || value.contains('linux')) return 'Linux';
+    if (value.contains('freebsd') || value.contains('openbsd') || value.contains('netbsd')) return 'BSD';
+    if (value.contains('chromeos') || value.contains('chromium')) return 'ChromeOS';
     if (value.endsWith('.iso')) return 'Загрузочный ISO (ОС не определена)';
     return 'Неизвестная ОС';
   }
