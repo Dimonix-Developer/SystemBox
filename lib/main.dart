@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'vm_engine.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +22,7 @@ class VmProfile {
     required this.image,
     required this.archiveName,
     required this.createdAt,
+    this.sourcePath = '',
   });
 
   final String id;
@@ -30,6 +32,7 @@ class VmProfile {
   final String image;
   final String archiveName;
   final String createdAt;
+  final String sourcePath;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -39,6 +42,7 @@ class VmProfile {
         'image': image,
         'archiveName': archiveName,
         'createdAt': createdAt,
+        'sourcePath': sourcePath,
       };
 
   factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
@@ -49,6 +53,7 @@ class VmProfile {
         image: json['image'] as String,
         archiveName: json['archiveName'] as String,
         createdAt: json['createdAt'] as String,
+        sourcePath: json['sourcePath'] as String? ?? '',
       );
 }
 
@@ -95,6 +100,8 @@ class _HomePageState extends State<HomePage> {
   final List<VmProfile> _machines = [];
   bool _loading = true;
   bool _importing = false;
+  final VmEngine _engine = VmEngine();
+  final Set<String> _running = {};
 
   @override
   void initState() {
@@ -290,6 +297,7 @@ class _HomePageState extends State<HomePage> {
         image: selectedImage,
         archiveName: name,
         createdAt: DateTime.now().toIso8601String(),
+        sourcePath: isZip ? '' : (file.path ?? ''),
       );
       setState(() => _machines.insert(0, vm));
       await _saveMachines();
@@ -354,6 +362,30 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _launchVm(VmProfile vm) async {
+    if (!Platform.isWindows) {
+      _showMessage('Запуск через QEMU пока подключён только для Windows.');
+      return;
+    }
+    if (vm.sourcePath.isEmpty || vm.archiveName.toLowerCase().endsWith('.zip')) {
+      _showMessage('Для запуска нужен распакованный образ. ZIP-поддержка запуска будет добавлена отдельно.');
+      return;
+    }
+    try {
+      await _engine.start(vm.id, vm.sourcePath);
+      if (mounted) setState(() => _running.add(vm.id));
+      _showMessage('QEMU запущен для «${vm.name}».');
+    } catch (e) {
+      _showMessage('Не удалось запустить виртуальную машину: $e');
+    }
+  }
+
+  Future<void> _stopVm(VmProfile vm) async {
+    await _engine.stop(vm.id);
+    if (mounted) setState(() => _running.remove(vm.id));
+    _showMessage('Виртуальная машина «${vm.name}» остановлена.');
+  }
+
   void _showVmInfo(VmProfile vm) {
     showModalBottomSheet<void>(
       context: context,
@@ -371,11 +403,16 @@ class _HomePageState extends State<HomePage> {
             _detail('Образ', vm.image),
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
-            const Text(
-              'Состояние: профиль создан. Запуск гостевой ОС появится после подключения и проверки VM-движка для этой платформы.',
-              style: TextStyle(color: Colors.orangeAccent),
+            Text(
+              _running.contains(vm.id) ? 'Состояние: виртуальная машина запущена.' : 'Состояние: ${vm.sourcePath.isEmpty ? 'образ не распакован или путь недоступен' : 'готова к запуску через QEMU'}',
+              style: TextStyle(color: _running.contains(vm.id) ? Colors.lightGreenAccent : Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
+            if (_running.contains(vm.id))
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () { Navigator.pop(context); _stopVm(vm); }, icon: const Icon(Icons.stop), label: const Text('Остановить')))
+            else
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () { Navigator.pop(context); _launchVm(vm); }, icon: const Icon(Icons.play_arrow), label: const Text('Запустить через QEMU'))),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -517,7 +554,7 @@ class _HomePageState extends State<HomePage> {
                               child: Icon(_iconFor(vm.os), color: const Color(0xFFB8C8FF)),
                             ),
                             title: Text(vm.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('${vm.os} • ${vm.architecture}\nПрофиль создан · запуск ещё не подключён',
+                            subtitle: Text('${vm.os} • ${vm.architecture}\n${_running.contains(vm.id) ? 'Запущена' : 'Ожидает запуска'} · QEMU',
                                 maxLines: 2, overflow: TextOverflow.ellipsis),
                             isThreeLine: true,
                             trailing: const Icon(Icons.chevron_right),
@@ -539,7 +576,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 22),
                   const Text(
-                    'Важно: сейчас SystemBox импортирует архивы и сохраняет профили. Для реального запуска гостевых ОС требуется отдельный совместимый виртуализатор.',
+                    'Для запуска на Windows требуется установленный QEMU (qemu-system-x86_64) и совместимый ISO/образ. Android backend ещё не подключён.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
