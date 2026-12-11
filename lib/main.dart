@@ -179,11 +179,9 @@ class _HomePageState extends State<HomePage> {
           _showMessage('Архив пустой или повреждён.');
           return;
         }
-        if (archive.length > 5000) {
-          _showMessage('В архиве слишком много файлов.');
-          return;
-        }
-
+        // No artificial entry-count limit: large OS packages may contain
+        // many files. ZIP metadata still consumes memory, and device resources
+        // remain the practical limit.
         final imageExtensions = [
           '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
           '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
