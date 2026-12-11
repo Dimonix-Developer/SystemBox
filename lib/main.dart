@@ -343,7 +343,7 @@ class _HomePageState extends State<HomePage> {
           throw const FormatException('Truncated ZIP filename');
         }
         final normalized = utf8.decode(nameBytes, allowMalformed: true)
-            .replaceAll('\\\\', '/');
+            .replaceAll(String.fromCharCode(92), '/');
         final safePath = !normalized.startsWith('/') &&
             !normalized.split('/').contains('..');
         final lower = normalized.toLowerCase();
