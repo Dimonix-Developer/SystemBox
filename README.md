@@ -10,14 +10,14 @@ Recognition and profile creation do **not** mean every item is bootable. APK/AAB
 
 ## Virtual machine execution status
 
-- **Windows:** an initial launcher can start x86_64 ISO and supported virtual disk images through an external QEMU installation.
-- QEMU is not bundled. Install a Windows build of QEMU. SystemBox searches the Windows `PATH` and common installation folders automatically; if it cannot find QEMU, use the settings icon to select `qemu-system-x86_64.exe` manually. The selected path is saved on the device.
+- **Windows:** the initial launcher starts x86_64 ISO and supported virtual disk images through QEMU. SystemBox can request QEMU installation through Windows Package Manager (`winget`), search common locations, or accept a manually selected `qemu-system-x86_64.exe`. The selected path is saved on the device. A separate stop control tracks the launched QEMU process.
 - Import disk images directly. ZIP packages are catalogued but the current prototype does not extract an image for booting.
 - The initial launcher uses 2 GB RAM and 2 virtual CPU cores. The guest must be compatible with x86_64 and the selected disk format.
-- **Android:** a native VM backend is not yet integrated. ARM Android images, x86 Android images, and desktop OS images have different compatibility requirements.
-- **iOS/iPadOS:** generic booting of IPSW firmware is not supported. Apple device firmware is hardware- and signing-specific; SystemBox only identifies the package format.
+- **Android host app:** the APK is built by CI, but a native guest-VM backend is not yet integrated. ARM Android images, x86 Android images, and desktop OS images have different compatibility requirements.
+- **macOS/Linux host apps:** CI builds these app targets; native VM backends are not yet integrated.
+- **iOS/iPadOS host app:** CI produces an unsigned iOS app bundle. It is not installable until signed through Apple's supported developer workflow. Generic booting of IPSW firmware is not supported.
 
-The current app is a format-aware library with an early Windows QEMU launcher, not yet a universal emulator. More backends and device-specific workflows are required before the remaining OS families can actually boot.
+SystemBox is still an early multi-platform VM manager, not a universal emulator. See [`apps/`](apps/) for each host platform's engine plan and exact limitations. A host app build does not mean that every guest operating system can boot on that host.
 
 ## Safety
 
@@ -39,4 +39,4 @@ flutter build apk --release
 flutter build windows --release
 ```
 
-GitHub Actions builds Android APK and Windows release artifacts.
+GitHub Actions builds Android APK, Windows, Linux, macOS, and unsigned iOS app artifacts. Windows QEMU engine setup is documented in [`apps/windows/`](apps/windows/).
