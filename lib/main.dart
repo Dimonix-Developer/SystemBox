@@ -138,6 +138,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _importZip() async {
     if (_importing) return;
+    InputFileStream? zipInputStream;
     setState(() => _importing = true);
     try {
       // Allow the user to choose any file. We classify known VM images and
@@ -155,7 +156,6 @@ class _HomePageState extends State<HomePage> {
       String selectedImage = name;
       String importedImagePath = file.path ?? '';
       ArchiveFile? zipImageEntry;
-      InputFileStream? zipInputStream;
       Map<String, dynamic> manifest = {};
       String detectedFormat = _formatLabel(lowerName);
 
