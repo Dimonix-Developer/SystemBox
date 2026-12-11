@@ -97,6 +97,41 @@ if not any(a.get(ns + "name") == "com.qubevm.main.QubeEmuActivity" for a in appl
     })
 tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
+# Make the host manifest explicitly use Flutter Android embedding v2.
+tree = ET.parse(manifest)
+application = tree.getroot().find("application")
+if application is None:
+    raise SystemExit("AndroidManifest.xml has no application element")
+if not any(
+    item.tag == "meta-data" and item.get(ns + "name") == "flutterEmbedding"
+    for item in application.findall("meta-data")
+):
+    ET.SubElement(application, "meta-data", {
+        ns + "name": "flutterEmbedding",
+        ns + "value": "2",
+    })
+tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+# Remove obsolete v1 embedding references from any Android host source that
+# Flutter scans, while preserving all unrelated QubeVM Java/Kotlin code.
+legacy_markers = (
+    "io.flutter.app.FlutterActivity",
+    "io.flutter.app.FlutterFragmentActivity",
+    "io.flutter.app.FlutterApplication",
+)
+for source_file in (root / "app" / "src" / "main").rglob("*"):
+    if source_file.suffix not in (".java", ".kt", ".xml"):
+        continue
+    try:
+        content = source_file.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        continue
+    if any(marker in content for marker in legacy_markers):
+        content = content.replace("io.flutter.app.FlutterActivity", "io.flutter.embedding.android.FlutterActivity")
+        content = content.replace("io.flutter.app.FlutterFragmentActivity", "io.flutter.embedding.android.FlutterFragmentActivity")
+        content = content.replace("io.flutter.app.FlutterApplication", "android.app.Application")
+        source_file.write_text(content, encoding="utf-8")
+
 # Add a MethodChannel to the generated Flutter host. Keep its generated package name.
 kotlin = list((app_main / "kotlin").rglob("MainActivity.kt"))
 java = list((app_main / "java").rglob("MainActivity.java"))
