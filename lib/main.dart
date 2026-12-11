@@ -25,6 +25,7 @@ class VmProfile {
     this.resolution = '1280x720',
     this.graphicsMode = 'software',
     this.networkEnabled = true,
+    this.deviceType = 'Универсальное устройство',
   });
 
   final String id;
@@ -39,8 +40,12 @@ class VmProfile {
   final String resolution;
   final String graphicsMode;
   final bool networkEnabled;
+  final String deviceType;
 
   VmProfile copyWith({
+    String? os,
+    String? architecture,
+    String? deviceType,
     int? memoryMb,
     int? cpuCount,
     String? resolution,
@@ -49,8 +54,8 @@ class VmProfile {
   }) => VmProfile(
         id: id,
         name: name,
-        os: os,
-        architecture: architecture,
+        os: os ?? this.os,
+        architecture: architecture ?? this.architecture,
         image: image,
         archiveName: archiveName,
         createdAt: createdAt,
@@ -59,6 +64,7 @@ class VmProfile {
         resolution: resolution ?? this.resolution,
         graphicsMode: graphicsMode ?? this.graphicsMode,
         networkEnabled: networkEnabled ?? this.networkEnabled,
+        deviceType: deviceType ?? this.deviceType,
       );
 
   Map<String, dynamic> toJson() => {
@@ -74,6 +80,7 @@ class VmProfile {
         'resolution': resolution,
         'graphicsMode': graphicsMode,
         'networkEnabled': networkEnabled,
+        'deviceType': deviceType,
       };
 
   factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
@@ -89,6 +96,7 @@ class VmProfile {
         resolution: json['resolution'] as String? ?? '1280x720',
         graphicsMode: json['graphicsMode'] as String? ?? 'software',
         networkEnabled: json['networkEnabled'] as bool? ?? true,
+        deviceType: json['deviceType'] as String? ?? 'Универсальное устройство',
       );
 }
 
@@ -452,6 +460,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _configureMachine(VmProfile vm) async {
+    var selectedOs = vm.os;
+    var selectedArchitecture = vm.architecture;
+    var deviceType = vm.deviceType;
     var memoryMb = vm.memoryMb.clamp(512, 4096).toInt();
     var cpuCount = vm.cpuCount.clamp(1, 4).toInt();
     var resolution = vm.resolution;
@@ -470,6 +481,52 @@ class _HomePageState extends State<HomePage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text('Тип устройства'),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    value: deviceType,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(value: 'Универсальное устройство', child: Text('Универсальное / неизвестное')),
+                      DropdownMenuItem(value: 'Телефон', child: Text('Телефон')),
+                      DropdownMenuItem(value: 'Планшет', child: Text('Планшет')),
+                      DropdownMenuItem(value: 'Компьютер', child: Text('Компьютер')),
+                      DropdownMenuItem(value: 'Сервер', child: Text('Сервер')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setDialogState(() => deviceType = value);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Операционная система'),
+                  const SizedBox(height: 6),
+                  TextFormField(
+                    initialValue: selectedOs,
+                    decoration: const InputDecoration(hintText: 'Например, Android или Linux'),
+                    onChanged: (value) => selectedOs = value,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Архитектура'),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    value: const ['Не определена', 'Unknown', 'Авто'].contains(selectedArchitecture)
+                        ? 'Авто'
+                        : selectedArchitecture,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(value: 'Авто', child: Text('Авто / неизвестна')),
+                      DropdownMenuItem(value: 'ARM64', child: Text('ARM64 (aarch64)')),
+                      DropdownMenuItem(value: 'ARM32', child: Text('ARM 32-bit')),
+                      DropdownMenuItem(value: 'x86_64', child: Text('x86_64')),
+                      DropdownMenuItem(value: 'x86', child: Text('x86 32-bit')),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setDialogState(() => selectedArchitecture = value == 'Авто' ? 'Не определена' : value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
                   Row(
                     children: [
                       const Expanded(child: Text('Оперативная память')),
@@ -552,6 +609,9 @@ class _HomePageState extends State<HomePage> {
               onPressed: () => Navigator.pop(
                 dialogContext,
                 vm.copyWith(
+                  os: selectedOs.trim().isEmpty ? 'Неизвестная ОС' : selectedOs.trim(),
+                  architecture: selectedArchitecture,
+                  deviceType: deviceType,
                   memoryMb: memoryMb,
                   cpuCount: cpuCount,
                   resolution: resolution,
@@ -595,6 +655,7 @@ class _HomePageState extends State<HomePage> {
             Text(vm.name, style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
             _detail('Операционная система', vm.os),
+            _detail('Тип устройства', vm.deviceType),
             _detail('Архитектура', vm.architecture),
             _detail('Образ', vm.image),
             _detail('ZIP-архив', vm.archiveName),
