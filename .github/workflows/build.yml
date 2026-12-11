@@ -43,9 +43,9 @@ jobs:
         if: matrix.command == 'windows'
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: mingw-w64-x86_64-qemu
+          install: mingw-w64-ucrt-x86_64-qemu
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -133,11 +133,12 @@ jobs:
         if: matrix.command == 'windows'
         shell: pwsh
         run: |
-          $bin = 'C:\msys64\mingw64\bin'
-          $share = 'C:\msys64\mingw64\share\qemu'
-          if (-not (Test-Path (Join-Path $bin 'qemu-system-x86_64.exe'))) {
-            throw "QEMU x86_64 executable was not installed at $bin"
+          $qemuCommand = Get-Command 'qemu-system-x86_64.exe' -ErrorAction SilentlyContinue
+          if (-not $qemuCommand) {
+            throw 'QEMU x86_64 executable was not found on PATH after MSYS2 setup.'
           }
+          $bin = Split-Path $qemuCommand.Source
+          $share = Join-Path (Split-Path $bin) 'share\qemu'
 
           $app = Join-Path $env:GITHUB_WORKSPACE 'build\windows\x64\runner\Release'
           $qemuBin = Join-Path $app 'qemu\bin'
