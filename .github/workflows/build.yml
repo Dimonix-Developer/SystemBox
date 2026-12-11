@@ -48,9 +48,8 @@ jobs:
       - name: Generate native platform projects
         run: flutter create --platforms=android,windows --project-name systembox .
 
-      # file_picker's Android lifecycle dependency declares minCompileSdk 36.
-      # Keep this as compileSdk only; targetSdk controls runtime behavior.
-      - name: Set Android compile SDK to 36
+      # QubeVM requires Android SDK 37; this also satisfies file_picker's minCompileSdk 36.
+      - name: Set Android compile SDK to 37
         if: matrix.command == 'apk'
         shell: bash
         run: |
@@ -77,32 +76,42 @@ jobs:
 
                   found = True
                   if "flutter.compileSdkVersion" in line:
-                      lines[index] = line.replace("flutter.compileSdkVersion", "36")
+                      lines[index] = line.replace("flutter.compileSdkVersion", "37")
                       changed = True
                       break
 
                   if "=" in line:
                       left = line.split("=", 1)[0]
-                      lines[index] = left + "= 36"
+                      lines[index] = left + "= 37"
                       changed = True
                       break
 
                   parts = line.split()
                   if len(parts) >= 2:
-                      lines[index] = parts[0] + " 36"
+                      lines[index] = parts[0] + " 37"
                       changed = True
                       break
 
               if found:
                   if changed:
                       path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                      print(f"Set Android compile SDK to 36 in {path}")
+                      print(f"Set Android compile SDK to 37 in {path}")
                   else:
                       print(f"Android compile SDK is already explicitly configured in {path}")
                   break
           else:
               raise SystemExit("No compileSdk declaration found in generated Android Gradle files")
           PY
+
+      - name: Integrate QubeVM Android engine
+        if: matrix.command == 'apk'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 7.1.7 https://github.com/rhn-1k/QubeVM.git /tmp/QubeVM
+          curl --fail --location --retry 3 \\
+            https://github.com/rhn-1k/QubeVM/releases/download/7.1.7/qube-q11.1.4-android-arm64-v8a-release.apk \\
+            --output /tmp/qubevm-arm64.apk
+          python .github/scripts/integrate_qube.py /tmp/QubeVM /tmp/qubevm-arm64.apk
 
       - name: Install dependencies
         run: flutter pub get
