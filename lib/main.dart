@@ -299,7 +299,7 @@ class _HomePageState extends State<HomePage> {
         await imageDir.create(recursive: true);
         final safeName = selectedImage.split('/').last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
         final extracted = File('${imageDir.path}${Platform.pathSeparator}${DateTime.now().microsecondsSinceEpoch}_$safeName');
-        await extracted.writeAsBytes(zipImageBytes!, flush: true);
+        await extracted.writeAsBytes(zipImageBytes, flush: true);
         importedImagePath = extracted.path;
       }
       final vm = VmProfile(
