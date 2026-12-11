@@ -26,11 +26,32 @@ jobs:
             command: windows
             artifact: systembox-windows
             file: build/windows/x64/runner/Release
+          - target: Linux
+            runner: ubuntu-latest
+            command: linux
+            artifact: systembox-linux
+            file: build/linux/x64/release/bundle
+          - target: macOS
+            runner: macos-latest
+            command: macos
+            artifact: systembox-macos
+            file: build/macos/Build/Products/Release/systembox.app
+          - target: iOS (unsigned)
+            runner: macos-latest
+            command: ios
+            artifact: systembox-ios-unsigned
+            file: build/ios/iphoneos/Runner.app
 
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install Linux desktop dependencies
+        if: matrix.command == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
 
       # The Windows Flutter setup script uses the unzip command. It is not
       # available on some hosted Windows images, so install it explicitly.
@@ -46,7 +67,7 @@ jobs:
           cache: true
 
       - name: Generate native platform projects
-        run: flutter create --platforms=android,windows --project-name systembox .
+        run: flutter create --platforms=android,windows,linux,macos,ios --project-name systembox .
 
       # file_picker's Android lifecycle dependency declares minCompileSdk 36.
       # Keep this as compileSdk only; targetSdk controls runtime behavior.
@@ -114,6 +135,18 @@ jobs:
       - name: Build Windows application
         if: matrix.command == 'windows'
         run: flutter build windows --release
+
+      - name: Build Linux application
+        if: matrix.command == 'linux'
+        run: flutter build linux --release
+
+      - name: Build macOS application
+        if: matrix.command == 'macos'
+        run: flutter build macos --release
+
+      - name: Build unsigned iOS application
+        if: matrix.command == 'ios'
+        run: flutter build ios --release --no-codesign
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
