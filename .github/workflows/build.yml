@@ -2,7 +2,7 @@ name: Build SystemBox
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, systembox-real-vm-engine]
   pull_request:
   workflow_dispatch:
 
@@ -106,6 +106,12 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze --no-pub
+
+      - name: Run tests
+        run: flutter test --no-pub
 
       - name: Build Android APK
         if: matrix.command == 'apk'
