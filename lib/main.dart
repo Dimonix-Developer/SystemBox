@@ -99,11 +99,74 @@ class _HomePageState extends State<HomePage> {
   final List<VmProfile> _machines = [];
   bool _loading = true;
   bool _importing = false;
+  String? _qemuExecutable;
 
   @override
   void initState() {
     super.initState();
     _loadMachines();
+    _loadQemuExecutable();
+  }
+
+
+  static const _qemuPathKey = 'systembox.qemuExecutable.v1';
+
+  Future<void> _loadQemuExecutable() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_qemuPathKey);
+    if (saved != null && saved.isNotEmpty && await File(saved).exists()) {
+      if (mounted) setState(() => _qemuExecutable = saved);
+      return;
+    }
+    final discovered = await _discoverQemu();
+    if (discovered != null) {
+      await prefs.setString(_qemuPathKey, discovered);
+      if (mounted) setState(() => _qemuExecutable = discovered);
+    }
+  }
+
+  Future<String?> _discoverQemu() async {
+    if (!Platform.isWindows) return null;
+    final candidates = <String>[];
+    final pathValue = Platform.environment['PATH'] ?? '';
+    for (final folder in pathValue.split(';')) {
+      if (folder.trim().isNotEmpty) {
+        candidates.add('\${folder.trim()}\\qemu-system-x86_64.exe');
+      }
+    }
+    final programFiles = Platform.environment['ProgramFiles'] ?? r'C:\Program Files';
+    final programFilesX86 = Platform.environment['ProgramFiles(x86)'] ?? r'C:\Program Files (x86)';
+    candidates.addAll([
+      '$programFiles\\qemu\\qemu-system-x86_64.exe',
+      '$programFilesX86\\qemu\\qemu-system-x86_64.exe',
+      r'C:\QEMU\qemu-system-x86_64.exe',
+    ]);
+    for (final candidate in candidates) {
+      if (await File(candidate).exists()) return candidate;
+    }
+    return null;
+  }
+
+  Future<void> _chooseQemuExecutable() async {
+    if (!Platform.isWindows) {
+      _showMessage('Выбор Windows QEMU доступен только в Windows-версии SystemBox.');
+      return;
+    }
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['exe'],
+      withData: false,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final path = result.files.single.path;
+    if (path == null || !path.toLowerCase().endsWith('qemu-system-x86_64.exe')) {
+      _showMessage('Выбери именно qemu-system-x86_64.exe.');
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_qemuPathKey, path);
+    if (mounted) setState(() => _qemuExecutable = path);
+    _showMessage('Путь к QEMU сохранён.');
   }
 
   Future<void> _loadMachines() async {
@@ -396,6 +459,12 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    final qemu = _qemuExecutable ?? await _discoverQemu();
+    if (qemu == null || !await File(qemu).exists()) {
+      _showMessage('QEMU не найден. Установи QEMU или укажи путь к qemu-system-x86_64.exe через настройки SystemBox.');
+      return;
+    }
+
     final args = <String>[
       '-machine', 'q35',
       '-m', '2048',
@@ -409,14 +478,14 @@ class _HomePageState extends State<HomePage> {
 
     try {
       await Process.start(
-        'qemu-system-x86_64',
+        qemu,
         args,
         mode: ProcessStartMode.detached,
         runInShell: false,
       );
       _showMessage('Команда запуска передана QEMU. Загрузка зависит от совместимости образа и установленной сборки QEMU.');
     } on ProcessException {
-      _showMessage('QEMU не найден. Установи QEMU для Windows и добавь папку с qemu-system-x86_64.exe в PATH.');
+      _showMessage('Не удалось запустить выбранный QEMU. Проверь установку и зависимости QEMU.');
     } catch (error) {
       _showMessage('Не удалось запустить виртуальную машину: $error');
     }
@@ -464,7 +533,7 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Windows: QEMU x86_64 для ISO и виртуальных дисков. Android, ARM-образы и ZIP-пакеты пока не запускаются.',
+              'Windows: QEMU x86_64 для ISO и виртуальных дисков. Android, ARM-образы и ZIP-пакеты пока не запускаются. QEMU можно найти автоматически или выбрать через настройки.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
@@ -529,6 +598,11 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Настроить QEMU',
+            onPressed: _chooseQemuExecutable,
+            icon: const Icon(Icons.settings),
+          ),
           IconButton(
             tooltip: 'О приложении',
             onPressed: () => showAboutDialog(
@@ -640,7 +714,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 22),
                   const Text(
-                    'Windows: запуск x86_64 ISO и виртуальных дисков через внешний QEMU (нужен установленный QEMU в PATH). Android и ARM backend пока не реализованы; распознавание форматов не означает возможность запуска.',
+                    'Windows: запуск x86_64 ISO и виртуальных дисков через QEMU. SystemBox ищет QEMU в PATH и стандартных папках; если не нашёл, его путь можно выбрать через значок настроек. Android и ARM backend пока не реализованы.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
