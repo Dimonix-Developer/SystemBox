@@ -25,7 +25,7 @@ class VmProfile {
     this.resolution = '1280x720',
     this.graphicsMode = 'software',
     this.networkEnabled = true,
-    this.deviceType = 'Универсальное устройство',
+    this.deviceType = 'Неизвестное устройство',
   });
 
   final String id;
@@ -96,7 +96,7 @@ class VmProfile {
         resolution: json['resolution'] as String? ?? '1280x720',
         graphicsMode: json['graphicsMode'] as String? ?? 'software',
         networkEnabled: json['networkEnabled'] as bool? ?? true,
-        deviceType: json['deviceType'] as String? ?? 'Универсальное устройство',
+        deviceType: json['deviceType'] as String? ?? 'Неизвестное устройство',
       );
 }
 
@@ -482,12 +482,17 @@ class _HomePageState extends State<HomePage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('Тип устройства'),
+                  const Text(
+                    'Если SystemBox не распознал устройство, выбери «Неизвестное устройство» и задай параметры вручную ниже.',
+                    style: TextStyle(fontSize: 12, color: Colors.white60),
+                  ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
                     value: deviceType,
                     isExpanded: true,
                     items: const [
-                      DropdownMenuItem(value: 'Универсальное устройство', child: Text('Универсальное / неизвестное')),
+                      DropdownMenuItem(value: 'Неизвестное устройство', child: Text('Неизвестное устройство · вручную')),
+                      DropdownMenuItem(value: 'Универсальное устройство', child: Text('Универсальное устройство')),
                       DropdownMenuItem(value: 'Телефон', child: Text('Телефон')),
                       DropdownMenuItem(value: 'Планшет', child: Text('Планшет')),
                       DropdownMenuItem(value: 'Компьютер', child: Text('Компьютер')),
