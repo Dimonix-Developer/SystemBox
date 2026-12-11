@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: systembox-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: Build ${{ matrix.target }}
@@ -30,32 +26,11 @@ jobs:
             command: windows
             artifact: systembox-windows
             file: build/windows/x64/runner/Release
-          - target: Linux
-            runner: ubuntu-latest
-            command: linux
-            artifact: systembox-linux
-            file: build/linux/x64/release/bundle
-          - target: macOS
-            runner: macos-latest
-            command: macos
-            artifact: systembox-macos
-            file: build/macos/Build/Products/Release/systembox.app
-          - target: iOS (unsigned)
-            runner: macos-latest
-            command: ios
-            artifact: systembox-ios-unsigned
-            file: build/ios/iphoneos/Runner.app
 
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Install Linux desktop dependencies
-        if: matrix.command == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
 
       # The Windows Flutter setup script uses the unzip command. It is not
       # available on some hosted Windows images, so install it explicitly.
@@ -71,7 +46,7 @@ jobs:
           cache: true
 
       - name: Generate native platform projects
-        run: flutter create --platforms=android,windows,linux,macos,ios --project-name systembox .
+        run: flutter create --platforms=android,windows --project-name systembox .
 
       # file_picker's Android lifecycle dependency declares minCompileSdk 36.
       # Keep this as compileSdk only; targetSdk controls runtime behavior.
@@ -139,54 +114,6 @@ jobs:
       - name: Build Windows application
         if: matrix.command == 'windows'
         run: flutter build windows --release
-
-      - name: Add Microsoft Visual C++ runtime installer (Windows)
-        if: matrix.command == 'windows'
-        shell: pwsh
-        run: |
-          $release = Join-Path $PWD 'build/windows/x64/runner/Release'
-          $runtimeInstaller = Join-Path $release 'vc_redist.x64.exe'
-          Invoke-WebRequest -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $runtimeInstaller
-
-          if (-not (Test-Path (Join-Path $release 'flutter_windows.dll'))) {
-            throw 'flutter_windows.dll is missing from the Windows build output.'
-          }
-
-          $launcher = @'
-          @echo off
-          setlocal
-          echo Installing or repairing the Microsoft Visual C++ runtime...
-          "%~dp0vc_redist.x64.exe" /install /passive /norestart
-          set RUNTIME_EXIT=%ERRORLEVEL%
-          if not "%RUNTIME_EXIT%"=="0" if not "%RUNTIME_EXIT%"=="3010" if not "%RUNTIME_EXIT%"=="1638" (
-            echo Runtime installer returned code %RUNTIME_EXIT%.
-            echo The Visual C++ runtime could not be installed or repaired.
-            pause
-            exit /b %RUNTIME_EXIT%
-          )
-          if "%RUNTIME_EXIT%"=="1638" (
-            echo A different Visual C++ runtime version is already installed.
-            echo Continuing with the existing runtime...
-          )
-          if not exist "%~dp0systembox.exe" (
-            echo systembox.exe was not found in this folder.
-            pause
-            exit /b 2
-          )
-          echo Starting SystemBox...
-          start "" "%~dp0systembox.exe"
-          '@
-          Set-Content -Path (Join-Path $release 'Start-SystemBox.cmd') -Value $launcher -Encoding ASCII
-
-          Get-ChildItem $release -File | Select-Object Name, Length
-
-      - name: Build macOS application
-        if: matrix.command == 'macos'
-        run: flutter build macos --release
-
-      - name: Build unsigned iOS application
-        if: matrix.command == 'ios'
-        run: flutter build ios --release --no-codesign
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
