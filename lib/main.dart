@@ -375,7 +375,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _launchVm(VmProfile vm) async {
+  Future<void> _launchVm(VmProfile vm, {int memoryMb = 2048, int cpuCount = 2}) async {
     if (!Platform.isWindows) {
       _showMessage('Запуск через QEMU пока подключён только для Windows.');
       return;
@@ -385,7 +385,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     try {
-      await _engine.start(vm.id, vm.sourcePath);
+      await _engine.start(vm.id, vm.sourcePath, memoryMb: memoryMb, cpuCount: cpuCount);
       if (mounted) setState(() => _running.add(vm.id));
       _showMessage('QEMU запущен для «${vm.name}».');
     } catch (e) {
@@ -397,6 +397,47 @@ class _HomePageState extends State<HomePage> {
     await _engine.stop(vm.id);
     if (mounted) setState(() => _running.remove(vm.id));
     _showMessage('Виртуальная машина «${vm.name}» остановлена.');
+  }
+
+  Future<(int, int)?> _showVmSettings() async {
+    int memoryMb = 2048;
+    int cpuCount = 2;
+    return showDialog<(int, int)>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Настройки виртуальной машины'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(children: [const Expanded(child: Text('Оперативная память')), Text('${memoryMb} МБ')]),
+              Slider(
+                value: memoryMb.toDouble(),
+                min: 512,
+                max: 8192,
+                divisions: 15,
+                label: '${memoryMb} МБ',
+                onChanged: (value) => setDialogState(() => memoryMb = value.round()),
+              ),
+              Row(children: [const Expanded(child: Text('Процессоры')), Text('$cpuCount')]),
+              Slider(
+                value: cpuCount.toDouble(),
+                min: 1,
+                max: 8,
+                divisions: 7,
+                label: '$cpuCount',
+                onChanged: (value) => setDialogState(() => cpuCount = value.round()),
+              ),
+              const Text('Не выделяй виртуальной машине больше ресурсов, чем доступно компьютеру.', style: TextStyle(fontSize: 12, color: Colors.white60)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Отмена')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, (memoryMb, cpuCount)), child: const Text('Продолжить')),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showVmInfo(VmProfile vm) {
@@ -424,7 +465,13 @@ class _HomePageState extends State<HomePage> {
             if (_running.contains(vm.id))
               SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () { Navigator.pop(context); _stopVm(vm); }, icon: const Icon(Icons.stop), label: const Text('Остановить')))
             else
-              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () { Navigator.pop(context); _launchVm(vm); }, icon: const Icon(Icons.play_arrow), label: const Text('Запустить через QEMU'))),
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () async {
+                Navigator.pop(context);
+                final settings = await _showVmSettings();
+                if (settings != null) {
+                  _launchVm(vm, memoryMb: settings.$1, cpuCount: settings.$2);
+                }
+              }, icon: const Icon(Icons.play_arrow), label: const Text('Запустить через QEMU'))),
             const SizedBox(height: 8),
             Row(
               children: [
