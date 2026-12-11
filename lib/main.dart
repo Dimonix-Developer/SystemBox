@@ -712,9 +712,13 @@ class _HomePageState extends State<HomePage> {
             _detail('Графика', vm.graphicsMode == 'accelerated' ? 'Ускоренная' : 'Программная'),
             _detail('Сеть', vm.networkEnabled ? 'Включена' : 'Выключена'),
             const SizedBox(height: 16),
-            const Text(
-              'Профиль готов. Для запуска внутри приложения ещё требуется встроенный QEMU-движок для Android; текущая сборка пока его не содержит.',
-              style: TextStyle(color: Colors.orangeAccent),
+            Text(
+              _running.contains(vm.id)
+                  ? 'QEMU работает. Окно гостевой системы открыто отдельно.'
+                  : (Platform.isWindows
+                      ? 'Запуск Windows через QEMU. QEMU должен быть установлен отдельно.'
+                      : 'На этой платформе QEMU ещё не подключён.'),
+              style: TextStyle(color: _running.contains(vm.id) ? Colors.lightGreenAccent : Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -722,10 +726,14 @@ class _HomePageState extends State<HomePage> {
               child: FilledButton.icon(
                 onPressed: () {
                   Navigator.pop(context);
-                  _showLaunchNotice(vm);
+                  if (_running.contains(vm.id)) {
+                    _stopVm(vm);
+                  } else {
+                    _launchVm(vm);
+                  }
                 },
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Запустить'),
+                icon: Icon(_running.contains(vm.id) ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                label: Text(_running.contains(vm.id) ? 'Остановить виртуальную машину' : 'Запустить через QEMU'),
               ),
             ),
             const SizedBox(height: 8),
