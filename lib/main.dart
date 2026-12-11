@@ -509,9 +509,9 @@ class _HomePageState extends State<HomePage> {
                   const Text('Архитектура'),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
-                    value: const ['Не определена', 'Unknown', 'Авто'].contains(selectedArchitecture)
-                        ? 'Авто'
-                        : selectedArchitecture,
+                    value: const ['ARM64', 'ARM32', 'x86_64', 'x86'].contains(selectedArchitecture)
+                        ? selectedArchitecture
+                        : 'Авто',
                     isExpanded: true,
                     items: const [
                       DropdownMenuItem(value: 'Авто', child: Text('Авто / неизвестна')),
