@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Wire the upstream QubeVM Android engine into the generated Flutter Android host."""
+from pathlib import Path
+import re
+import shutil
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
+
+root = Path("android")
+qube = Path(sys.argv[1])
+apk = Path(sys.argv[2])
+if not root.exists() or not qube.exists() or not apk.exists():
+    raise SystemExit("Android project, QubeVM source, or QubeVM APK is missing")
+
+# Bring in the complete Android library module, including its resources,
+# manifests, Java sources and version data files.
+shutil.copytree(qube / "qube-android-lib", root / "qube-android-lib", dirs_exist_ok=True)
+
+# The QubeVM launcher Activity is the Android-side entry point to its native QEMU.
+app_main = root / "app" / "src" / "main"
+java_src = qube / "qube-android-app" / "src" / "main" / "java"
+if java_src.exists():
+    shutil.copytree(java_src, app_main / "java", dirs_exist_ok=True)
+assets_src = qube / "qube-android-app" / "src" / "main" / "assets"
+if assets_src.exists():
+    shutil.copytree(assets_src, app_main / "assets", dirs_exist_ok=True)
+
+# Release APKs contain the official, prebuilt ARM64 QEMU/JNI libraries.
+jni = app_main / "jniLibs" / "arm64-v8a"
+jni.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(apk) as archive:
+    libs = [n for n in archive.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
+    if not libs:
+        raise SystemExit("The official QubeVM APK contains no ARM64 native libraries")
+    for name in libs:
+        (jni / Path(name).name).write_bytes(archive.read(name))
+
+# Include the library module in the Flutter Android Gradle project.
+settings = next((p for p in (root / "settings.gradle.kts", root / "settings.gradle") if p.exists()), None)
+if settings is None:
+    raise SystemExit("Flutter Android settings.gradle file not found")
+s = settings.read_text(encoding="utf-8")
+if 'include(":qube-android-lib")' not in s and "include ':qube-android-lib'" not in s:
+    s += '\ninclude(":qube-android-lib")\nproject(":qube-android-lib").projectDir = file("qube-android-lib")\n'
+settings.write_text(s, encoding="utf-8")
+
+gradle = next((p for p in (root / "app" / "build.gradle.kts", root / "app" / "build.gradle") if p.exists()), None)
+if gradle is None:
+    raise SystemExit("Flutter app Gradle file not found")
+g = gradle.read_text(encoding="utf-8")
+g = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 37', g)
+g = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 37', g)
+g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 30', g)
+g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 30', g)
+if 'project(":qube-android-lib")' not in g and "project(':qube-android-lib')" not in g:
+    g += '\n\ndependencies {\n    implementation(project(":qube-android-lib"))\n}\n'
+gradle.write_text(g, encoding="utf-8")
+
+# Register QubeVM's in-app emulator Activity without adding a second launcher icon.
+manifest = app_main / "AndroidManifest.xml"
+tree = ET.parse(manifest)
+application = tree.getroot().find("application")
+if application is None:
+    raise SystemExit("AndroidManifest.xml has no application element")
+ns = "{http://schemas.android.com/apk/res/android}"
+if not any(a.get(ns + "name") == "com.qubevm.main.QubeEmuActivity" for a in application.findall("activity")):
+    ET.SubElement(application, "activity", {
+        ns + "name": "com.qubevm.main.QubeEmuActivity",
+        ns + "exported": "false",
+        ns + "configChanges": "mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize",
+        ns + "launchMode": "singleTop",
+        ns + "theme": "@style/AppTheme.NoActionBar",
+    })
+tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+# Add a MethodChannel to the generated Flutter host. Keep its generated package name.
+kotlin = list((app_main / "kotlin").rglob("MainActivity.kt"))
+java = list((app_main / "java").rglob("MainActivity.java"))
+if kotlin:
+    p = kotlin[0]
+    old = p.read_text(encoding="utf-8")
+    match = re.search(r'^package\s+([\w.]+)', old, re.M)
+    if not match:
+        raise SystemExit("Cannot determine MainActivity Kotlin package")
+    package = match.group(1)
+    p.write_text(f'''package {package}
+
+import android.content.Intent
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {{
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "systembox/qube")
+            .setMethodCallHandler {{ call, result ->
+                when (call.method) {{
+                    "open" -> {{
+                        try {{
+                            startActivity(Intent(this, com.qubevm.main.QubeEmuActivity::class.java))
+                            result.success(true)
+                        }} catch (error: Exception) {{
+                            result.error("QUBE_START_FAILED", error.message, null)
+                        }}
+                    }}
+                    else -> result.notImplemented()
+                }}
+            }}
+    }}
+}}
+''', encoding="utf-8")
+elif java:
+    p = java[0]
+    old = p.read_text(encoding="utf-8")
+    match = re.search(r'^package\s+([\w.]+)', old, re.M)
+    if not match:
+        raise SystemExit("Cannot determine MainActivity Java package")
+    package = match.group(1)
+    p.write_text(f'''package {package};
+
+import android.content.Intent;
+import io.flutter.embedding.android.FlutterActivity;
+import io.flutter.embedding.engine.FlutterEngine;
+import io.flutter.plugin.common.MethodChannel;
+
+public class MainActivity extends FlutterActivity {{
+  @Override
+  public void configureFlutterEngine(FlutterEngine flutterEngine) {{
+    super.configureFlutterEngine(flutterEngine);
+    new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), "systembox/qube")
+      .setMethodCallHandler((call, result) -> {{
+        if ("open".equals(call.method)) {{
+          try {{
+            startActivity(new Intent(this, com.qubevm.main.QubeEmuActivity.class));
+            result.success(true);
+          }} catch (Exception error) {{
+            result.error("QUBE_START_FAILED", error.getMessage(), null);
+          }}
+        }} else {{
+          result.notImplemented();
+        }}
+      }});
+  }}
+}}
+''', encoding="utf-8")
+else:
+    raise SystemExit("Generated Flutter MainActivity was not found")
+
+print(f"Integrated QubeVM Android library and {len(libs)} ARM64 native libraries")
