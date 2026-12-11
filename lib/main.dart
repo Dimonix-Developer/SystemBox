@@ -174,7 +174,7 @@ class _HomePageState extends State<HomePage> {
         // Decode from disk instead of readAsBytes(): VM images can be several GB.
         // InputFileStream keeps the ZIP payload on disk and avoids duplicating it in RAM.
         zipInputStream = InputFileStream(path);
-        final archive = ZipDecoder().decodeStream(zipInputStream!);
+        final archive = ZipDecoder().decodeStream(zipInputStream);
         if (archive.isEmpty) {
           _showMessage('Архив пустой или повреждён.');
           return;
