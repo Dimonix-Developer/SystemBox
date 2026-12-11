@@ -7,6 +7,7 @@ import 'vm_engine.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -151,6 +152,7 @@ class _HomePageState extends State<HomePage> {
   final List<VmProfile> _machines = [];
   bool _loading = true;
   bool _importing = false;
+  static const MethodChannel _qubeChannel = MethodChannel('systembox/qube');
   final VmEngine _engine = VmEngine();
   final Set<String> _running = {};
 
@@ -772,8 +774,24 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _launchVm(VmProfile vm) async {
+    if (Platform.isAndroid) {
+      try {
+        await _qubeChannel.invokeMethod<bool>('open', {
+          'imagePath': vm.sourcePath,
+          'name': vm.name,
+          'memoryMb': vm.memoryMb,
+          'cpuCount': vm.cpuCount,
+        });
+        _showMessage('Встроенный QEMU открыт. В его окне создай VM и выбери образ для загрузки.');
+      } on PlatformException catch (error) {
+        _showMessage('Не удалось открыть встроенный QEMU: ${error.message ?? error.code}');
+      } catch (error) {
+        _showMessage('Ошибка запуска встроенного QEMU: $error');
+      }
+      return;
+    }
     if (!Platform.isWindows) {
-      _showMessage('На Android движок QEMU пока не интегрирован. Запуск доступен только в Windows-сборке.');
+      _showMessage('Эта платформа пока не поддерживается движком.');
       return;
     }
     if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
