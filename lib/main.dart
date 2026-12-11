@@ -793,21 +793,6 @@ class _HomePageState extends State<HomePage> {
     _showMessage('Виртуальная машина остановлена.');
   }
 
-  void _showLaunchNotice(VmProfile vm) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Движок ещё не подключён'),
-        content: Text(
-          'Профиль «${vm.name}» и его настройки сохранены, но эта сборка пока не содержит виртуализатор. Поэтому гостевая система ещё не может загрузиться. Кнопка запуска появится здесь же после интеграции и проверки QEMU.',
-        ),
-        actions: [
-          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно')),
-        ],
-      ),
-    );
-  }
-
   Widget _detail(String title, String value) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(
