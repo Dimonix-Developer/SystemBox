@@ -34,7 +34,7 @@ class VmEngine {
       args.addAll(['-drive', 'file=${image.path},format=$format,if=virtio']);
     }
     args.addAll(['-display', 'sdl']);
-    final process = await Process.start(qemu, args, mode: ProcessStartMode.normal);
+    final process = await Process.start(qemu, args, mode: ProcessStartMode.inheritStdio);
     _processes[id] = process;
     process.exitCode.then((_) => _processes.remove(id));
   }
