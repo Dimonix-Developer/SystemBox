@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -156,7 +154,8 @@ class _HomePageState extends State<HomePage> {
 
       String selectedImage = name;
       String importedImagePath = file.path ?? '';
-      List<int>? zipImageBytes;
+      ArchiveFile? zipImageEntry;
+      InputFileStream? zipInputStream;
       Map<String, dynamic> manifest = {};
       String detectedFormat = _formatLabel(lowerName);
 
@@ -172,8 +171,10 @@ class _HomePageState extends State<HomePage> {
           _showMessage('ZIP-файл пустой.');
           return;
         }
-        final archiveBytes = await zipFile.readAsBytes();
-        final archive = ZipDecoder().decodeBytes(Uint8List.fromList(archiveBytes));
+        // Decode from disk instead of readAsBytes(): VM images can be several GB.
+        // InputFileStream keeps the ZIP payload on disk and avoids duplicating it in RAM.
+        zipInputStream = InputFileStream(path);
+        final archive = ZipDecoder().decodeStream(zipInputStream!);
         if (archive.isEmpty) {
           _showMessage('Архив пустой или повреждён.');
           return;
@@ -198,15 +199,23 @@ class _HomePageState extends State<HomePage> {
           final lower = normalized.toLowerCase();
           if (lower.endsWith('systembox.json')) {
             try {
-              manifest = jsonDecode(utf8.decode(entry.content as List<int>))
-                  as Map<String, dynamic>;
+              // Metadata should be tiny; reject unexpectedly large manifests.
+              if (entry.size > 1024 * 1024) {
+                throw const FormatException('systembox.json is larger than 1 MB');
+              }
+              final manifestBytes = entry.readBytes();
+              if (manifestBytes != null) {
+                manifest = jsonDecode(utf8.decode(manifestBytes))
+                    as Map<String, dynamic>;
+              }
             } catch (_) {
               _showMessage('systembox.json повреждён; продолжаем без метаданных.');
             }
           }
           if (foundImage == null && imageExtensions.any(lower.endsWith)) {
             foundImage = normalized;
-            zipImageBytes = entry.content as List<int>;
+            // Keep the archive entry lazy; do not materialize a multi-GB disk in RAM.
+            zipImageEntry = entry;
           }
         }
         if (foundImage == null) {
@@ -289,13 +298,19 @@ class _HomePageState extends State<HomePage> {
         _showMessage('Укажи название системы.');
         return;
       }
-      if (isZip && zipImageBytes != null) {
+      if (isZip && zipImageEntry != null) {
         final support = await getApplicationSupportDirectory();
         final imageDir = Directory('${support.path}${Platform.pathSeparator}vm_images');
         await imageDir.create(recursive: true);
         final safeName = selectedImage.split('/').last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
         final extracted = File('${imageDir.path}${Platform.pathSeparator}${DateTime.now().microsecondsSinceEpoch}_$safeName');
-        await extracted.writeAsBytes(zipImageBytes, flush: true);
+        final output = OutputFileStream(extracted.path);
+        try {
+          // Decompress directly to disk. This avoids holding the entire VM image in RAM.
+          zipImageEntry.writeContent(output);
+        } finally {
+          output.closeSync();
+        }
         importedImagePath = extracted.path;
       }
       final vm = VmProfile(
@@ -316,6 +331,7 @@ class _HomePageState extends State<HomePage> {
     } catch (error) {
       _showMessage('Ошибка импорта: $error');
     } finally {
+      zipInputStream?.closeSync();
       if (mounted) setState(() => _importing = false);
     }
   }
