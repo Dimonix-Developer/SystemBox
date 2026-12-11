@@ -4,7 +4,7 @@ This folder documents platform-specific engines and launchers used by SystemBox.
 
 | Host app | Current status | Engine direction |
 |---|---|---|
-| Windows x64 | Flutter app builds; QEMU x86_64 launch and winget installation are being integrated | QEMU with WHPX when available, otherwise TCG |
+| Windows x64 | Flutter app builds; QEMU x86_64 launcher, winget installation, ZIP extraction, persistent ISO disks, and process stop control are in the initial Windows backend | QEMU with WHPX when available, otherwise TCG |
 | Android | Flutter APK builds; guest VM engine is not integrated | A separately built QEMU Android/NDK backend; acceleration depends on device/kernel support |
 | Linux | Not yet a packaged host app | QEMU with KVM when available, otherwise TCG |
 | macOS | Not yet a packaged host app | Apple Virtualization.framework and/or QEMU with Hypervisor.framework |
