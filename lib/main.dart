@@ -6,7 +6,6 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:path_provider/path_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,9 +20,7 @@ class VmProfile {
     required this.architecture,
     required this.image,
     required this.archiveName,
-    required this.sourcePath,
     required this.createdAt,
-    this.diskPath = '',
   });
 
   final String id;
@@ -32,9 +29,7 @@ class VmProfile {
   final String architecture;
   final String image;
   final String archiveName;
-  final String sourcePath;
   final String createdAt;
-  final String diskPath;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -43,9 +38,7 @@ class VmProfile {
         'architecture': architecture,
         'image': image,
         'archiveName': archiveName,
-        'sourcePath': sourcePath,
         'createdAt': createdAt,
-        'diskPath': diskPath,
       };
 
   factory VmProfile.fromJson(Map<String, dynamic> json) => VmProfile(
@@ -55,9 +48,7 @@ class VmProfile {
         architecture: json['architecture'] as String? ?? 'Unknown',
         image: json['image'] as String,
         archiveName: json['archiveName'] as String,
-        sourcePath: json['sourcePath'] as String? ?? '',
         createdAt: json['createdAt'] as String,
-        diskPath: json['diskPath'] as String? ?? '',
       );
 }
 
@@ -104,142 +95,11 @@ class _HomePageState extends State<HomePage> {
   final List<VmProfile> _machines = [];
   bool _loading = true;
   bool _importing = false;
-  String? _qemuExecutable;
-  Process? _vmProcess;
-  String? _runningVmId;
-  bool _installingQemu = false;
 
   @override
   void initState() {
     super.initState();
     _loadMachines();
-    _loadQemuExecutable();
-  }
-
-
-  static const _qemuPathKey = 'systembox.qemuExecutable.v1';
-
-  Future<void> _loadQemuExecutable() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_qemuPathKey);
-    if (saved != null && saved.isNotEmpty && await File(saved).exists()) {
-      if (mounted) setState(() => _qemuExecutable = saved);
-      return;
-    }
-    final discovered = await _discoverQemu();
-    if (discovered != null) {
-      await prefs.setString(_qemuPathKey, discovered);
-      if (mounted) setState(() => _qemuExecutable = discovered);
-    }
-  }
-
-  Future<String?> _discoverQemu() async {
-    if (!Platform.isWindows) return null;
-    final candidates = <String>[];
-    final pathValue = Platform.environment['PATH'] ?? '';
-    for (final folder in pathValue.split(';')) {
-      if (folder.trim().isNotEmpty) {
-        candidates.add(folder.trim() + r'\qemu-system-x86_64.exe');
-      }
-    }
-    final programFiles = Platform.environment['ProgramFiles'] ?? r'C:\Program Files';
-    final programFilesX86 = Platform.environment['ProgramFiles(x86)'] ?? r'C:\Program Files (x86)';
-    candidates.addAll([
-      '$programFiles\\qemu\\qemu-system-x86_64.exe',
-      '$programFilesX86\\qemu\\qemu-system-x86_64.exe',
-      r'C:\QEMU\qemu-system-x86_64.exe',
-    ]);
-    for (final candidate in candidates) {
-      if (await File(candidate).exists()) return candidate;
-    }
-    return null;
-  }
-
-
-  Future<void> _installQemu() async {
-    if (!Platform.isWindows) {
-      _showMessage('Автоматическая установка QEMU доступна в Windows-версии SystemBox.');
-      return;
-    }
-    if (_installingQemu) return;
-    setState(() => _installingQemu = true);
-    try {
-      final check = await Process.run('winget', ['--version'], runInShell: false);
-      if (check.exitCode != 0) {
-        _showMessage('На этом Windows-компьютере не найден winget. Установи App Installer из Microsoft Store или выбери QEMU вручную.');
-        return;
-      }
-      final process = await Process.start(
-        'winget',
-        [
-          'install',
-          '--exact',
-          '--id',
-          'SoftwareFreedomConservancy.QEMU',
-          '--silent',
-          '--accept-package-agreements',
-          '--accept-source-agreements',
-        ],
-        runInShell: false,
-      );
-      process.stdout.listen((_) {});
-      process.stderr.listen((_) {});
-      final code = await process.exitCode;
-      if (code != 0) {
-        _showMessage('Установка QEMU завершилась с кодом $code. Можно выбрать уже установленный qemu-system-x86_64.exe через настройки.');
-        return;
-      }
-      final found = await _discoverQemu();
-      if (found == null) {
-        _showMessage('QEMU установлен, но SystemBox пока не нашёл qemu-system-x86_64.exe. Перезапусти приложение или укажи путь вручную.');
-        return;
-      }
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_qemuPathKey, found);
-      if (mounted) setState(() => _qemuExecutable = found);
-      _showMessage('QEMU установлен и подключён. Теперь можно запускать совместимые x86_64-образы.');
-    } on ProcessException {
-      _showMessage('Не удалось запустить winget. Установи App Installer или выбери QEMU вручную.');
-    } catch (error) {
-      _showMessage('Ошибка установки QEMU: $error');
-    } finally {
-      if (mounted) setState(() => _installingQemu = false);
-    }
-  }
-
-  Future<void> _stopVm() async {
-    final process = _vmProcess;
-    if (process == null) return;
-    process.kill(ProcessSignal.sigterm);
-    if (mounted) {
-      setState(() {
-        _vmProcess = null;
-        _runningVmId = null;
-      });
-      _showMessage('Команда остановки виртуальной машины отправлена.');
-    }
-  }
-
-  Future<void> _chooseQemuExecutable() async {
-    if (!Platform.isWindows) {
-      _showMessage('Выбор Windows QEMU доступен только в Windows-версии SystemBox.');
-      return;
-    }
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['exe'],
-      withData: false,
-    );
-    if (result == null || result.files.isEmpty) return;
-    final path = result.files.single.path;
-    if (path == null || !path.toLowerCase().endsWith('qemu-system-x86_64.exe')) {
-      _showMessage('Выбери именно qemu-system-x86_64.exe.');
-      return;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_qemuPathKey, path);
-    if (mounted) setState(() => _qemuExecutable = path);
-    _showMessage('Путь к QEMU сохранён.');
   }
 
   Future<void> _loadMachines() async {
@@ -289,8 +149,6 @@ class _HomePageState extends State<HomePage> {
       String selectedImage = name;
       Map<String, dynamic> manifest = {};
       String detectedFormat = _formatLabel(lowerName);
-      List<int>? zipImageBytes;
-      String? zipImageEntry;
 
       if (isZip) {
         final path = file.path;
@@ -322,7 +180,7 @@ class _HomePageState extends State<HomePage> {
         final imageExtensions = [
           '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
           '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
-          '.dmg', '.ovf', '.ova', '.payload.bin', '.simg', '.sparsechunk', '.vhd', '.vdi', '.vmdk', '.tar', '.gz', '.xz', '.7z'
+          '.dmg', '.ovf', '.ova', '.payload.bin'
         ];
         String? foundImage;
         for (final entry in archive) {
@@ -342,8 +200,6 @@ class _HomePageState extends State<HomePage> {
           }
           if (foundImage == null && imageExtensions.any(lower.endsWith)) {
             foundImage = normalized;
-            zipImageEntry = normalized;
-            zipImageBytes = entry.content as List<int>;
           }
         }
         if (foundImage == null) {
@@ -364,7 +220,7 @@ class _HomePageState extends State<HomePage> {
         const supported = [
           '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
           '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
-          '.dmg', '.ovf', '.ova', '.tar', '.gz', '.xz', '.7z', '.simg', '.sparsechunk', '.ab', '.zip', '.apk', '.aab', '.wim', '.esd', '.vbox'
+          '.dmg', '.ovf', '.ova', '.tar', '.gz', '.xz'
         ];
         if (!supported.any(lowerName.endsWith)) {
           _showMessage(
@@ -426,19 +282,6 @@ class _HomePageState extends State<HomePage> {
         _showMessage('Укажи название системы.');
         return;
       }
-      var importedSourcePath = isZip ? '' : (file.path ?? '');
-      if (isZip && zipImageBytes != null && zipImageEntry != null) {
-        final supportDirectory = await getApplicationSupportDirectory();
-        final importDirectory = Directory(
-          supportDirectory.path + Platform.pathSeparator + 'imports' +
-          Platform.pathSeparator + DateTime.now().microsecondsSinceEpoch.toString(),
-        );
-        await importDirectory.create(recursive: true);
-        final safeName = zipImageEntry.split('/').last;
-        final extractedImage = File(importDirectory.path + Platform.pathSeparator + safeName);
-        await extractedImage.writeAsBytes(zipImageBytes, flush: true);
-        importedSourcePath = extractedImage.path;
-      }
       final vm = VmProfile(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         name: profileName,
@@ -446,7 +289,6 @@ class _HomePageState extends State<HomePage> {
         architecture: guessedArch,
         image: selectedImage,
         archiveName: name,
-        sourcePath: importedSourcePath,
         createdAt: DateTime.now().toIso8601String(),
       );
       setState(() => _machines.insert(0, vm));
@@ -481,16 +323,6 @@ class _HomePageState extends State<HomePage> {
       '.tar': 'TAR archive',
       '.gz': 'GZIP archive',
       '.xz': 'XZ archive',
-      '.7z': '7-Zip archive',
-      '.simg': 'Android sparse system image',
-      '.sparsechunk': 'Android sparse image chunk',
-      '.ab': 'Android backup archive',
-      '.apk': 'Android application package (not an OS image)',
-      '.aab': 'Android app bundle (not an OS image)',
-      '.wim': 'Windows Imaging Format',
-      '.esd': 'Windows electronic software download image',
-      '.vbox': 'VirtualBox machine configuration',
-      '.payload.bin': 'Android OTA payload image',
       '.zip': 'ZIP package',
     };
     for (final entry in formats.entries) {
@@ -503,177 +335,11 @@ class _HomePageState extends State<HomePage> {
     final declared = manifest['os']?.toString();
     if (declared != null && declared.isNotEmpty) return declared;
     final value = image.toLowerCase();
-    if (value.contains('android') || value.contains('pixel') || value.contains('lineage') || value.contains('aosp')) return 'Android';
-    if (value.contains('iphone') || value.contains('ipad') || value.contains('ios') || value.endsWith('.ipsw')) return 'iOS / Apple firmware';
-    if (value.contains('macos') || value.contains('mac os') || value.contains('darwin')) return 'macOS';
-    if (value.contains('windows') || value.endsWith('.wim') || value.endsWith('.esd')) return 'Windows';
-    if (value.contains('ubuntu') || value.contains('debian') || value.contains('fedora') || value.contains('linux')) return 'Linux';
-    if (value.contains('freebsd') || value.contains('openbsd') || value.contains('netbsd')) return 'BSD';
-    if (value.contains('chromeos') || value.contains('chromium')) return 'ChromeOS';
+    if (value.contains('android') || value.contains('pixel')) return 'Android';
+    if (value.contains('windows')) return 'Windows';
+    if (value.contains('ubuntu') || value.contains('linux')) return 'Linux';
     if (value.endsWith('.iso')) return 'Загрузочный ISO (ОС не определена)';
     return 'Неизвестная ОС';
-  }
-
-
-
-  Future<String?> _ensureVmDisk(VmProfile vm, String qemuPath) async {
-    if (vm.diskPath.isNotEmpty && await File(vm.diskPath).exists()) {
-      return vm.diskPath;
-    }
-    final qemuImg = File(qemuPath).parent.path +
-        Platform.pathSeparator + 'qemu-img.exe';
-    if (!await File(qemuImg).exists()) {
-      _showMessage('Не найден qemu-img.exe. Переустанови QEMU или выбери полную папку установки.');
-      return null;
-    }
-    final supportDirectory = await getApplicationSupportDirectory();
-    final vmDirectory = Directory(
-      supportDirectory.path + Platform.pathSeparator + 'virtual-machines' +
-      Platform.pathSeparator + vm.id,
-    );
-    await vmDirectory.create(recursive: true);
-    final disk = File(vmDirectory.path + Platform.pathSeparator + 'system-disk.qcow2');
-    final result = await Process.run(
-      qemuImg,
-      ['create', '-f', 'qcow2', disk.path, '32G'],
-      runInShell: false,
-      environment: {
-        ...Platform.environment,
-        'PATH': File(qemuPath).parent.path + ';' + (Platform.environment['PATH'] ?? ''),
-      },
-    );
-    if (result.exitCode != 0 || !await disk.exists()) {
-      _showMessage('Не удалось создать виртуальный диск. Проверь установку QEMU и свободное место.');
-      return null;
-    }
-    final updated = VmProfile(
-      id: vm.id,
-      name: vm.name,
-      os: vm.os,
-      architecture: vm.architecture,
-      image: vm.image,
-      archiveName: vm.archiveName,
-      sourcePath: vm.sourcePath,
-      createdAt: vm.createdAt,
-      diskPath: disk.path,
-    );
-    final index = _machines.indexWhere((item) => item.id == vm.id);
-    if (index >= 0) {
-      setState(() => _machines[index] = updated);
-      await _saveMachines();
-    }
-    return disk.path;
-  }
-
-  Future<void> _startVm(VmProfile vm) async {
-    if (!Platform.isWindows) {
-      _showMessage('На этом устройстве Windows QEMU не запускается. Android-движок ещё не интегрирован.');
-      return;
-    }
-    if (vm.sourcePath.isEmpty) {
-      _showMessage('В профиле нет извлечённого файла образа. Импортируй ISO или виртуальный диск.');
-      return;
-    }
-
-    final image = File(vm.sourcePath);
-    if (!await image.exists()) {
-      _showMessage('Файл образа не найден. Возможно, он был перемещён.');
-      return;
-    }
-
-    final lowerPath = vm.sourcePath.toLowerCase();
-    final ext = lowerPath.split('.').last;
-    const diskFormats = {'qcow2', 'qcow', 'img', 'raw', 'vhd', 'vhdx', 'vmdk', 'vdi'};
-    if (ext != 'iso' && !diskFormats.contains(ext)) {
-      _showMessage('Этот тип файла распознаётся, но пока не поддерживается загрузчиком QEMU. Нужен ISO или виртуальный диск.');
-      return;
-    }
-
-    final architecture = vm.architecture.toLowerCase().replaceAll('-', '_');
-    if (architecture.contains('arm') || architecture.contains('aarch64')) {
-      _showMessage('Этот образ ARM. Текущий загрузчик SystemBox поддерживает только x86_64; ARM-движок ещё не подключён.');
-      return;
-    }
-    if (architecture.contains('32') || architecture == 'x86' || architecture == 'i386') {
-      _showMessage('32-битный образ пока не поддерживается этим загрузчиком. Сейчас доступен профиль x86_64.');
-      return;
-    }
-
-    final qemu = _qemuExecutable ?? await _discoverQemu();
-    if (qemu == null || !await File(qemu).exists()) {
-      _showMessage('QEMU не найден. Установи QEMU или укажи путь к qemu-system-x86_64.exe через настройки SystemBox.');
-      return;
-    }
-
-    if (_vmProcess != null) {
-      _showMessage('Сначала останови уже запущенную виртуальную машину.');
-      return;
-    }
-
-    String? installDisk;
-    if (ext == 'iso') {
-      installDisk = await _ensureVmDisk(vm, qemu);
-      if (installDisk == null) return;
-    }
-    final args = <String>[
-      '-machine', 'pc',
-      '-m', '1536',
-      '-smp', '2',
-      '-nic', 'user,model=e1000',
-      if (ext == 'iso') ...[
-        '-drive', 'file=' + installDisk! + ',format=qcow2,if=ide',
-        '-cdrom', vm.sourcePath,
-        '-boot', 'order=d',
-      ],
-      if (diskFormats.contains(ext))
-        ...['-drive', 'file=' + vm.sourcePath + ',format=' + _qemuFormat(ext) + ',if=ide'],
-      '-display', 'sdl',
-    ];
-
-    try {
-      final process = await Process.start(
-        qemu,
-        args,
-        runInShell: false,
-        environment: {
-          ...Platform.environment,
-          'PATH': File(qemu).parent.path + ';' + (Platform.environment['PATH'] ?? ''),
-        },
-      );
-      process.stdout.listen((_) {});
-      process.stderr.listen((_) {});
-      if (mounted) {
-        setState(() {
-          _vmProcess = process;
-          _runningVmId = vm.id;
-        });
-      }
-      process.exitCode.then((code) {
-        if (!mounted) return;
-        setState(() {
-          _vmProcess = null;
-          _runningVmId = null;
-        });
-        _showMessage('Окно виртуальной машины закрыто (код завершения: $code).');
-      });
-      _showMessage('QEMU запущен. Окно виртуальной машины должно открыться отдельно.');
-    } on ProcessException {
-      _showMessage('Не удалось запустить выбранный QEMU. Проверь установку и зависимости QEMU.');
-    } catch (error) {
-      _showMessage('Не удалось запустить виртуальную машину: $error');
-    }
-  }
-
-  String _qemuFormat(String ext) {
-    switch (ext) {
-      case 'qcow2': return 'qcow2';
-      case 'qcow': return 'qcow';
-      case 'vmdk': return 'vmdk';
-      case 'vdi': return 'vdi';
-      case 'vhd': return 'vpc';
-      case 'vhdx': return 'vhdx';
-      default: return 'raw';
-    }
   }
 
   Future<void> _deleteMachine(VmProfile vm) async {
@@ -706,29 +372,9 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Windows: QEMU x86_64. Образы из ZIP извлекаются в хранилище приложения; для ISO автоматически создаётся виртуальный диск 32 ГБ. Android, ARM, macOS и iOS пока не запускаются этим backend.',
+              'Состояние: профиль создан. Запуск гостевой ОС появится после подключения и проверки VM-движка для этой платформы.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _runningVmId == vm.id || _vmProcess != null ? null : () => _startVm(vm),
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Запустить виртуальную машину'),
-              ),
-            ),
-            if (_runningVmId == vm.id) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _stopVm,
-                  icon: const Icon(Icons.stop),
-                  label: const Text('Остановить виртуальную машину'),
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
             Row(
               children: [
@@ -782,18 +428,6 @@ class _HomePageState extends State<HomePage> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Установить QEMU',
-            onPressed: _installingQemu ? null : _installQemu,
-            icon: _installingQemu
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.download),
-          ),
-          IconButton(
-            tooltip: 'Выбрать QEMU вручную',
-            onPressed: _chooseQemuExecutable,
-            icon: const Icon(Icons.settings),
-          ),
           IconButton(
             tooltip: 'О приложении',
             onPressed: () => showAboutDialog(
@@ -883,7 +517,7 @@ class _HomePageState extends State<HomePage> {
                               child: Icon(_iconFor(vm.os), color: const Color(0xFFB8C8FF)),
                             ),
                             title: Text(vm.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('${vm.os} • ${vm.architecture}\nОткрыть для управления',
+                            subtitle: Text('${vm.os} • ${vm.architecture}\nПрофиль создан · запуск ещё не подключён',
                                 maxLines: 2, overflow: TextOverflow.ellipsis),
                             isThreeLine: true,
                             trailing: const Icon(Icons.chevron_right),
@@ -905,7 +539,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 22),
                   const Text(
-                    'Windows: запуск x86_64 ISO и виртуальных дисков через QEMU. SystemBox может установить QEMU через winget, найти его автоматически или принять путь вручную. Android, ARM, macOS и iOS backends пока не реализованы.',
+                    'Важно: сейчас SystemBox импортирует архивы и сохраняет профили. Для реального запуска гостевых ОС требуется отдельный совместимый виртуализатор.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
