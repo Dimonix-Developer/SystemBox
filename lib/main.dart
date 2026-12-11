@@ -172,10 +172,6 @@ class _HomePageState extends State<HomePage> {
           _showMessage('ZIP-файл пустой.');
           return;
         }
-        if (fileSize > 512 * 1024 * 1024) {
-          _showMessage('ZIP больше лимита прототипа (512 МБ).');
-          return;
-        }
         final archiveBytes = await zipFile.readAsBytes();
         final archive = ZipDecoder().decodeBytes(Uint8List.fromList(archiveBytes));
         if (archive.isEmpty) {
