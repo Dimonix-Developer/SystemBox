@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -162,44 +161,14 @@ class _HomePageState extends State<HomePage> {
           _showMessage('ZIP-файл пустой.');
           return;
         }
-        // No fixed ZIP size cap. Import is streamed from disk; actual
-        // available storage and device resources remain the practical limits.
-        final archiveBytes = await zipFile.readAsBytes();
-        final archive = ZipDecoder().decodeBytes(Uint8List.fromList(archiveBytes));
-        if (archive.isEmpty) {
+        // Scan only the ZIP central directory. Never load or decompress the
+        // disk image into RAM just to identify its filename.
+        final scan = await _scanZipDirectory(zipFile);
+        if (scan.entryCount == 0) {
           _showMessage('Архив пустой или повреждён.');
           return;
         }
-        if (archive.length > 5000) {
-          _showMessage('В архиве слишком много файлов.');
-          return;
-        }
-
-        final imageExtensions = [
-          '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
-          '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
-          '.dmg', '.ovf', '.ova', '.payload.bin'
-        ];
-        String? foundImage;
-        for (final entry in archive) {
-          if (!entry.isFile) continue;
-          final normalized = entry.name.replaceAll('\\', '/');
-          if (normalized.split('/').contains('..') || normalized.startsWith('/')) {
-            continue;
-          }
-          final lower = normalized.toLowerCase();
-          if (lower.endsWith('systembox.json')) {
-            try {
-              manifest = jsonDecode(utf8.decode(entry.content as List<int>))
-                  as Map<String, dynamic>;
-            } catch (_) {
-              _showMessage('systembox.json повреждён; продолжаем без метаданных.');
-            }
-          }
-          if (foundImage == null && imageExtensions.any(lower.endsWith)) {
-            foundImage = normalized;
-          }
-        }
+        final foundImage = scan.imagePath;
         if (foundImage == null) {
           // Firmware and OS packages can have their own internal layouts.
           // Keep the package as an imported item, but mark it as unclassified.
@@ -298,6 +267,102 @@ class _HomePageState extends State<HomePage> {
       _showMessage('Ошибка импорта: $error');
     } finally {
       if (mounted) setState(() => _importing = false);
+    }
+  }
+
+
+  Future<_ZipScanResult> _scanZipDirectory(File file) async {
+    final raf = await file.open(mode: FileMode.read);
+    try {
+      final length = await raf.length();
+      if (length < 22) throw const FormatException('ZIP header is missing');
+
+      // The end-of-central-directory record is within the final 65,557 bytes.
+      final tailLength = length < 65557 ? length : 65557;
+      await raf.setPosition(length - tailLength);
+      final tail = await raf.read(tailLength);
+      final tailData = ByteData.sublistView(tail);
+      var eocd = -1;
+      for (var i = tail.length - 22; i >= 0; i--) {
+        if (tailData.getUint32(i, Endian.little) == 0x06054b50) {
+          final commentLength = tailData.getUint16(i + 20, Endian.little);
+          if (i + 22 + commentLength <= tail.length) {
+            eocd = i;
+            break;
+          }
+        }
+      }
+      if (eocd < 0) throw const FormatException('ZIP directory not found');
+
+      var entryCount = tailData.getUint16(eocd + 10, Endian.little);
+      var directoryOffset = tailData.getUint32(eocd + 16, Endian.little).toInt();
+
+      // Read ZIP64 directory coordinates when the classic fields overflow.
+      if (entryCount == 0xffff || directoryOffset == 0xffffffff) {
+        final eocdAbsolute = length - tailLength + eocd;
+        if (eocdAbsolute < 20) {
+          throw const FormatException('ZIP64 locator is missing');
+        }
+        await raf.setPosition(eocdAbsolute - 20);
+        final locator = await raf.read(20);
+        if (locator.length != 20 ||
+            ByteData.sublistView(locator).getUint32(0, Endian.little) != 0x07064b50) {
+          throw const FormatException('Invalid ZIP64 locator');
+        }
+        final zip64Offset = ByteData.sublistView(locator).getUint64(8, Endian.little);
+        await raf.setPosition(zip64Offset);
+        final zip64 = await raf.read(56);
+        if (zip64.length != 56 ||
+            ByteData.sublistView(zip64).getUint32(0, Endian.little) != 0x06064b50) {
+          throw const FormatException('Invalid ZIP64 directory');
+        }
+        final zip64Data = ByteData.sublistView(zip64);
+        final count64 = zip64Data.getUint64(32, Endian.little);
+        if (count64 > 0x7fffffff) {
+          throw const FormatException('Too many ZIP entries to scan');
+        }
+        entryCount = count64.toInt();
+        directoryOffset = zip64Data.getUint64(48, Endian.little).toInt();
+      }
+
+      String? imagePath;
+      var position = directoryOffset;
+      for (var index = 0; index < entryCount; index++) {
+        await raf.setPosition(position);
+        final header = await raf.read(46);
+        if (header.length != 46 ||
+            ByteData.sublistView(header).getUint32(0, Endian.little) != 0x02014b50) {
+          throw const FormatException('Invalid ZIP directory entry');
+        }
+        final data = ByteData.sublistView(header);
+        final nameLength = data.getUint16(28, Endian.little);
+        final extraLength = data.getUint16(30, Endian.little);
+        final commentLength = data.getUint16(32, Endian.little);
+        final nameBytes = await raf.read(nameLength);
+        if (nameBytes.length != nameLength) {
+          throw const FormatException('Truncated ZIP filename');
+        }
+        final normalized = utf8.decode(nameBytes, allowMalformed: true)
+            .replaceAll('\\\\', '/');
+        final safePath = !normalized.startsWith('/') &&
+            !normalized.split('/').contains('..');
+        final lower = normalized.toLowerCase();
+        const extensions = [
+          '.qcow2', '.qcow', '.img', '.iso', '.vhdx', '.vhd',
+          '.vdi', '.vmdk', '.raw', '.bin', '.elf', '.ipsw',
+          '.dmg', '.ovf', '.ova', '.payload.bin'
+        ];
+        if (imagePath == null &&
+            safePath &&
+            !normalized.endsWith('/') &&
+            extensions.any(lower.endsWith)) {
+          imagePath = normalized;
+        }
+        position += 46 + nameLength + extraLength + commentLength;
+      }
+      return _ZipScanResult(entryCount, imagePath);
+    } finally {
+      await raf.close();
     }
   }
 
@@ -545,6 +610,12 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+class _ZipScanResult {
+  const _ZipScanResult(this.entryCount, this.imagePath);
+  final int entryCount;
+  final String? imagePath;
 }
 
 class _FeatureChip extends StatelessWidget {
