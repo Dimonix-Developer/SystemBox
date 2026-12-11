@@ -140,57 +140,34 @@ jobs:
         if: matrix.command == 'windows'
         run: flutter build windows --release
 
-      - name: Bundle Microsoft Visual C++ runtime (Windows)
+      - name: Add Microsoft Visual C++ runtime installer (Windows)
         if: matrix.command == 'windows'
         shell: pwsh
         run: |
           $release = Join-Path $PWD 'build/windows/x64/runner/Release'
-          if (-not (Test-Path (Join-Path $release 'systembox.exe'))) {
-            throw 'Windows executable was not produced.'
+          $runtimeInstaller = Join-Path $release 'vc_redist.x64.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $runtimeInstaller
+
+          if (-not (Test-Path (Join-Path $release 'flutter_windows.dll'))) {
+            throw 'flutter_windows.dll is missing from the Windows build output.'
           }
 
-          $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-          $vswhere = Join-Path $programFilesX86 'Microsoft Visual Studio/Installer/vswhere.exe'
-          if (-not (Test-Path $vswhere)) {
-            throw 'Visual Studio Installer vswhere.exe was not found.'
-          }
-
-          $vsRoot = & $vswhere -latest -products '*' -property installationPath
-          $crtRoot = Join-Path $vsRoot 'VC/Redist/MSVC'
-          $crt = Get-ChildItem -Path $crtRoot -Filter 'vcruntime140.dll' -Recurse -File |
-            Where-Object { $_.FullName.Contains('\x64\Microsoft.VC') } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-
-          if (-not $crt) {
-            throw 'The x64 Microsoft Visual C++ runtime files were not found.'
-          }
-
-          $runtimeNames = @(
-            'concrt140.dll',
-            'msvcp140.dll',
-            'msvcp140_1.dll',
-            'msvcp140_2.dll',
-            'msvcp140_atomic_wait.dll',
-            'vccorlib140.dll',
-            'vcruntime140.dll',
-            'vcruntime140_1.dll'
+          $launcher = @'
+          @echo off
+          setlocal
+          echo Installing or repairing the Microsoft Visual C++ runtime...
+          "%~dp0vc_redist.x64.exe" /install /passive /norestart
+          set RUNTIME_EXIT=%ERRORLEVEL%
+          if not "%RUNTIME_EXIT%"=="0" if not "%RUNTIME_EXIT%"=="3010" (
+            echo Runtime installer returned code %RUNTIME_EXIT%.
+            pause
+            exit /b %RUNTIME_EXIT%
           )
+          echo Starting SystemBox...
+          start "" "%~dp0systembox.exe"
+          '@
+          Set-Content -Path (Join-Path $release 'Start-SystemBox.cmd') -Value $launcher -Encoding ASCII
 
-          foreach ($name in $runtimeNames) {
-            $source = Join-Path $crt.Directory.FullName $name
-            if (Test-Path $source) {
-              Copy-Item $source $release -Force
-            }
-          }
-
-          foreach ($name in @('flutter_windows.dll', 'systembox.exe', 'vcruntime140.dll', 'msvcp140.dll')) {
-            if (-not (Test-Path (Join-Path $release $name))) {
-              throw "Required Windows runtime file is missing from package: $name"
-            }
-          }
-
-          Write-Host "Bundled x64 MSVC runtime from $($crt.Directory.FullName)"
           Get-ChildItem $release -File | Select-Object Name, Length
 
       - name: Build macOS application
