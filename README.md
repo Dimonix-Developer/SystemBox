@@ -11,7 +11,7 @@ Recognition and profile creation do **not** mean every item is bootable. APK/AAB
 ## Virtual machine execution status
 
 - **Windows:** an initial launcher can start x86_64 ISO and supported virtual disk images through an external QEMU installation.
-- QEMU is not bundled. Install a Windows build of QEMU and add the folder containing `qemu-system-x86_64.exe` to the Windows `PATH`.
+- QEMU is not bundled. Install a Windows build of QEMU. SystemBox searches the Windows `PATH` and common installation folders automatically; if it cannot find QEMU, use the settings icon to select `qemu-system-x86_64.exe` manually. The selected path is saved on the device.
 - Import disk images directly. ZIP packages are catalogued but the current prototype does not extract an image for booting.
 - The initial launcher uses 2 GB RAM and 2 virtual CPU cores. The guest must be compatible with x86_64 and the selected disk format.
 - **Android:** a native VM backend is not yet integrated. ARM Android images, x86 Android images, and desktop OS images have different compatibility requirements.
