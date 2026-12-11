@@ -364,29 +364,57 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _startVm(VmProfile vm) async {
     if (!Platform.isWindows) {
-      _showMessage('На Android движок виртуализации пока не подключён.');
+      _showMessage('На этом устройстве Windows QEMU не запускается. Android-движок ещё не интегрирован.');
       return;
     }
     if (vm.sourcePath.isEmpty || vm.archiveName.toLowerCase().endsWith('.zip')) {
-      _showMessage('Для запуска выбери исходный ISO или образ диска напрямую. ZIP-пакеты пока нельзя запускать.');
+      _showMessage('Сначала импортируй ISO или виртуальный диск напрямую. ZIP пока можно только хранить в библиотеке.');
       return;
     }
+
     final image = File(vm.sourcePath);
     if (!await image.exists()) {
       _showMessage('Файл образа не найден. Возможно, он был перемещён.');
       return;
     }
-    final ext = vm.sourcePath.toLowerCase().split('.').last;
+
+    final lowerPath = vm.sourcePath.toLowerCase();
+    final ext = lowerPath.split('.').last;
     const diskFormats = {'qcow2', 'qcow', 'img', 'raw', 'vhd', 'vhdx', 'vmdk', 'vdi'};
+    if (ext != 'iso' && !diskFormats.contains(ext)) {
+      _showMessage('Этот тип файла распознаётся, но пока не поддерживается загрузчиком QEMU. Нужен ISO или виртуальный диск.');
+      return;
+    }
+
+    final architecture = vm.architecture.toLowerCase().replaceAll('-', '_');
+    if (architecture.contains('arm') || architecture.contains('aarch64')) {
+      _showMessage('Этот образ ARM. Текущий загрузчик SystemBox поддерживает только x86_64; ARM-движок ещё не подключён.');
+      return;
+    }
+    if (architecture.contains('32') || architecture == 'x86' || architecture == 'i386') {
+      _showMessage('32-битный образ пока не поддерживается этим загрузчиком. Сейчас доступен профиль x86_64.');
+      return;
+    }
+
     final args = <String>[
-      '-m', '2048', '-smp', '2',
-      if (ext == 'iso') ...['-cdrom', vm.sourcePath, '-boot', 'd'],
-      if (diskFormats.contains(ext)) ...['-drive', 'file=${vm.sourcePath},format=${_qemuFormat(ext)},if=virtio'],
+      '-machine', 'q35',
+      '-m', '2048',
+      '-smp', '2',
+      '-nic', 'user,model=e1000',
+      if (ext == 'iso') ...['-cdrom', vm.sourcePath, '-boot', 'order=d'],
+      if (diskFormats.contains(ext))
+        ...['-drive', 'file=${vm.sourcePath},format=${_qemuFormat(ext)},if=virtio'],
       '-display', 'sdl',
     ];
+
     try {
-      await Process.start('qemu-system-x86_64', args, mode: ProcessStartMode.detached, runInShell: false);
-      _showMessage('QEMU запущен. Если окно не появилось, проверь установку QEMU и PATH.');
+      await Process.start(
+        'qemu-system-x86_64',
+        args,
+        mode: ProcessStartMode.detached,
+        runInShell: false,
+      );
+      _showMessage('Команда запуска передана QEMU. Загрузка зависит от совместимости образа и установленной сборки QEMU.');
     } on ProcessException {
       _showMessage('QEMU не найден. Установи QEMU для Windows и добавь папку с qemu-system-x86_64.exe в PATH.');
     } catch (error) {
@@ -436,7 +464,7 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Windows: запуск через установленный QEMU (x86_64). Android: движок ещё не подключён. ZIP-пакеты пока хранятся как профили и не запускаются напрямую.',
+              'Windows: QEMU x86_64 для ISO и виртуальных дисков. Android, ARM-образы и ZIP-пакеты пока не запускаются.',
               style: TextStyle(color: Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
@@ -612,7 +640,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 22),
                   const Text(
-                    'Windows VM backend: запускает QEMU x86_64, если QEMU установлен отдельно и доступен через PATH. Для Android backend требуется отдельная нативная интеграция; она пока не реализована.',
+                    'Windows: запуск x86_64 ISO и виртуальных дисков через внешний QEMU (нужен установленный QEMU в PATH). Android и ARM backend пока не реализованы; распознавание форматов не означает возможность запуска.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
