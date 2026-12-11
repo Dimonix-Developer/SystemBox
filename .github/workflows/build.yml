@@ -56,33 +56,30 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          import re
 
           candidates = [
               Path("android/app/build.gradle.kts"),
               Path("android/app/build.gradle"),
           ]
+
+          replacements = [
+              ("compileSdk = flutter.compileSdkVersion", "compileSdk = 36"),
+              ("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 36"),
+          ]
+
           for path in candidates:
               if not path.exists():
                   continue
               source = path.read_text(encoding="utf-8")
-              updated, count = re.subn(
-                  r"compileSdk\s*=\s*flutter\\.compileSdkVersion",
-                  "compileSdk = 36",
-                  source,
-              )
-              if count == 0:
-                  updated, count = re.subn(
-                      r"compileSdkVersion\s+flutter\\.compileSdkVersion",
-                      "compileSdkVersion 36",
-                      source,
-                  )
-              if count:
+              updated = source
+              for old_value, new_value in replacements:
+                  updated = updated.replace(old_value, new_value)
+              if updated != source:
                   path.write_text(updated, encoding="utf-8")
-                  print(f"Updated {path} to compileSdk 36")
+                  print(f"Updated {path} to Android compile SDK 36")
                   break
           else:
-              raise SystemExit("Could not find Flutter compileSdk setting in android/app Gradle file")
+              raise SystemExit("Could not find compileSdk declaration in generated Android Gradle file")
           PY
 
       - name: Install dependencies
