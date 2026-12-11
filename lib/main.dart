@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 import 'vm_engine.dart';
 
 void main() {
@@ -154,6 +155,8 @@ class _HomePageState extends State<HomePage> {
       final isZip = lowerName.endsWith('.zip');
 
       String selectedImage = name;
+      String importedImagePath = file.path ?? '';
+      List<int>? zipImageBytes;
       Map<String, dynamic> manifest = {};
       String detectedFormat = _formatLabel(lowerName);
 
@@ -207,6 +210,7 @@ class _HomePageState extends State<HomePage> {
           }
           if (foundImage == null && imageExtensions.any(lower.endsWith)) {
             foundImage = normalized;
+            zipImageBytes = entry.content as List<int>;
           }
         }
         if (foundImage == null) {
@@ -289,6 +293,15 @@ class _HomePageState extends State<HomePage> {
         _showMessage('Укажи название системы.');
         return;
       }
+      if (isZip && zipImageBytes != null) {
+        final support = await getApplicationSupportDirectory();
+        final imageDir = Directory('${support.path}${Platform.pathSeparator}vm_images');
+        await imageDir.create(recursive: true);
+        final safeName = selectedImage.split('/').last.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+        final extracted = File('${imageDir.path}${Platform.pathSeparator}${DateTime.now().microsecondsSinceEpoch}_$safeName');
+        await extracted.writeAsBytes(zipImageBytes!, flush: true);
+        importedImagePath = extracted.path;
+      }
       final vm = VmProfile(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         name: profileName,
@@ -297,7 +310,7 @@ class _HomePageState extends State<HomePage> {
         image: selectedImage,
         archiveName: name,
         createdAt: DateTime.now().toIso8601String(),
-        sourcePath: isZip ? '' : (file.path ?? ''),
+        sourcePath: importedImagePath,
       );
       setState(() => _machines.insert(0, vm));
       await _saveMachines();
@@ -367,8 +380,8 @@ class _HomePageState extends State<HomePage> {
       _showMessage('Запуск через QEMU пока подключён только для Windows.');
       return;
     }
-    if (vm.sourcePath.isEmpty || vm.archiveName.toLowerCase().endsWith('.zip')) {
-      _showMessage('Для запуска нужен распакованный образ. ZIP-поддержка запуска будет добавлена отдельно.');
+    if (vm.sourcePath.isEmpty) {
+      _showMessage('Путь к образу не сохранён. Импортируй образ повторно.');
       return;
     }
     try {
