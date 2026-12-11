@@ -20,6 +20,7 @@ class VmProfile {
     required this.architecture,
     required this.image,
     required this.archiveName,
+    required this.sourcePath,
     required this.createdAt,
   });
 
@@ -29,6 +30,7 @@ class VmProfile {
   final String architecture;
   final String image;
   final String archiveName;
+  final String sourcePath;
   final String createdAt;
 
   Map<String, dynamic> toJson() => {
@@ -38,6 +40,7 @@ class VmProfile {
         'architecture': architecture,
         'image': image,
         'archiveName': archiveName,
+        'sourcePath': sourcePath,
         'createdAt': createdAt,
       };
 
@@ -48,6 +51,7 @@ class VmProfile {
         architecture: json['architecture'] as String? ?? 'Unknown',
         image: json['image'] as String,
         archiveName: json['archiveName'] as String,
+        sourcePath: json['sourcePath'] as String? ?? '',
         createdAt: json['createdAt'] as String,
       );
 }
@@ -289,6 +293,7 @@ class _HomePageState extends State<HomePage> {
         architecture: guessedArch,
         image: selectedImage,
         archiveName: name,
+        sourcePath: isZip ? '' : (file.path ?? ''),
         createdAt: DateTime.now().toIso8601String(),
       );
       setState(() => _machines.insert(0, vm));
@@ -342,6 +347,51 @@ class _HomePageState extends State<HomePage> {
     return 'Неизвестная ОС';
   }
 
+
+  Future<void> _startVm(VmProfile vm) async {
+    if (!Platform.isWindows) {
+      _showMessage('На Android движок виртуализации пока не подключён.');
+      return;
+    }
+    if (vm.sourcePath.isEmpty || vm.archiveName.toLowerCase().endsWith('.zip')) {
+      _showMessage('Для запуска выбери исходный ISO или образ диска напрямую. ZIP-пакеты пока нельзя запускать.');
+      return;
+    }
+    final image = File(vm.sourcePath);
+    if (!await image.exists()) {
+      _showMessage('Файл образа не найден. Возможно, он был перемещён.');
+      return;
+    }
+    final ext = vm.sourcePath.toLowerCase().split('.').last;
+    const diskFormats = {'qcow2', 'qcow', 'img', 'raw', 'vhd', 'vhdx', 'vmdk', 'vdi'};
+    final args = <String>[
+      '-m', '2048', '-smp', '2',
+      if (ext == 'iso') ...['-cdrom', vm.sourcePath, '-boot', 'd'],
+      if (diskFormats.contains(ext)) ...['-drive', 'file=${vm.sourcePath},format=${_qemuFormat(ext)},if=virtio'],
+      '-display', 'sdl',
+    ];
+    try {
+      await Process.start('qemu-system-x86_64', args, mode: ProcessStartMode.detached, runInShell: false);
+      _showMessage('QEMU запущен. Если окно не появилось, проверь установку QEMU и PATH.');
+    } on ProcessException {
+      _showMessage('QEMU не найден. Установи QEMU для Windows и добавь папку с qemu-system-x86_64.exe в PATH.');
+    } catch (error) {
+      _showMessage('Не удалось запустить виртуальную машину: $error');
+    }
+  }
+
+  String _qemuFormat(String ext) {
+    switch (ext) {
+      case 'qcow2': return 'qcow2';
+      case 'qcow': return 'qcow';
+      case 'vmdk': return 'vmdk';
+      case 'vdi': return 'vdi';
+      case 'vhd': return 'vpc';
+      case 'vhdx': return 'vhdx';
+      default: return 'raw';
+    }
+  }
+
   Future<void> _deleteMachine(VmProfile vm) async {
     setState(() => _machines.removeWhere((item) => item.id == vm.id));
     await _saveMachines();
@@ -372,8 +422,17 @@ class _HomePageState extends State<HomePage> {
             _detail('ZIP-архив', vm.archiveName),
             const SizedBox(height: 16),
             const Text(
-              'Состояние: профиль создан. Запуск гостевой ОС появится после подключения и проверки VM-движка для этой платформы.',
+              'Windows: запуск через установленный QEMU (x86_64). Android: движок ещё не подключён. ZIP-пакеты пока хранятся как профили и не запускаются напрямую.',
               style: TextStyle(color: Colors.orangeAccent),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => _startVm(vm),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Запустить виртуальную машину'),
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -517,7 +576,7 @@ class _HomePageState extends State<HomePage> {
                               child: Icon(_iconFor(vm.os), color: const Color(0xFFB8C8FF)),
                             ),
                             title: Text(vm.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text('${vm.os} • ${vm.architecture}\nПрофиль создан · запуск ещё не подключён',
+                            subtitle: Text('${vm.os} • ${vm.architecture}\nОткрыть для управления',
                                 maxLines: 2, overflow: TextOverflow.ellipsis),
                             isThreeLine: true,
                             trailing: const Icon(Icons.chevron_right),
@@ -539,7 +598,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 22),
                   const Text(
-                    'Важно: сейчас SystemBox импортирует архивы и сохраняет профили. Для реального запуска гостевых ОС требуется отдельный совместимый виртуализатор.',
+                    'Windows VM backend: запускает QEMU x86_64, если QEMU установлен отдельно и доступен через PATH. Для Android backend требуется отдельная нативная интеграция; она пока не реализована.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
