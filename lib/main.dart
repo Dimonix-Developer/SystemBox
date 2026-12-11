@@ -100,6 +100,9 @@ class _HomePageState extends State<HomePage> {
   bool _loading = true;
   bool _importing = false;
   String? _qemuExecutable;
+  Process? _vmProcess;
+  String? _runningVmId;
+  bool _installingQemu = false;
 
   @override
   void initState() {
@@ -145,6 +148,71 @@ class _HomePageState extends State<HomePage> {
       if (await File(candidate).exists()) return candidate;
     }
     return null;
+  }
+
+
+  Future<void> _installQemu() async {
+    if (!Platform.isWindows) {
+      _showMessage('Автоматическая установка QEMU доступна в Windows-версии SystemBox.');
+      return;
+    }
+    if (_installingQemu) return;
+    setState(() => _installingQemu = true);
+    try {
+      final check = await Process.run('winget', ['--version'], runInShell: false);
+      if (check.exitCode != 0) {
+        _showMessage('На этом Windows-компьютере не найден winget. Установи App Installer из Microsoft Store или выбери QEMU вручную.');
+        return;
+      }
+      final process = await Process.start(
+        'winget',
+        [
+          'install',
+          '--exact',
+          '--id',
+          'SoftwareFreedomConservancy.QEMU',
+          '--silent',
+          '--accept-package-agreements',
+          '--accept-source-agreements',
+        ],
+        runInShell: false,
+      );
+      process.stdout.listen((_) {});
+      process.stderr.listen((_) {});
+      final code = await process.exitCode;
+      if (code != 0) {
+        _showMessage('Установка QEMU завершилась с кодом $code. Можно выбрать уже установленный qemu-system-x86_64.exe через настройки.');
+        return;
+      }
+      final found = await _discoverQemu();
+      if (found == null) {
+        _showMessage('QEMU установлен, но SystemBox пока не нашёл qemu-system-x86_64.exe. Перезапусти приложение или укажи путь вручную.');
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_qemuPathKey, found);
+      if (mounted) setState(() => _qemuExecutable = found);
+      _showMessage('QEMU установлен и подключён. Теперь можно запускать совместимые x86_64-образы.');
+    } on ProcessException {
+      _showMessage('Не удалось запустить winget. Установи App Installer или выбери QEMU вручную.');
+    } catch (error) {
+      _showMessage('Ошибка установки QEMU: $error');
+    } finally {
+      if (mounted) setState(() => _installingQemu = false);
+    }
+  }
+
+  Future<void> _stopVm() async {
+    final process = _vmProcess;
+    if (process == null) return;
+    process.kill(ProcessSignal.sigterm);
+    if (mounted) {
+      setState(() {
+        _vmProcess = null;
+        _runningVmId = null;
+      });
+      _showMessage('Команда остановки виртуальной машины отправлена.');
+    }
   }
 
   Future<void> _chooseQemuExecutable() async {
@@ -465,6 +533,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    if (_vmProcess != null) {
+      _showMessage('Сначала останови уже запущенную виртуальную машину.');
+      return;
+    }
+
     final args = <String>[
       '-machine', 'q35',
       '-m', '2048',
@@ -477,13 +550,32 @@ class _HomePageState extends State<HomePage> {
     ];
 
     try {
-      await Process.start(
+      final process = await Process.start(
         qemu,
         args,
-        mode: ProcessStartMode.detached,
         runInShell: false,
+        environment: {
+          ...Platform.environment,
+          'PATH': File(qemu).parent.path + ';' + (Platform.environment['PATH'] ?? ''),
+        },
       );
-      _showMessage('Команда запуска передана QEMU. Загрузка зависит от совместимости образа и установленной сборки QEMU.');
+      process.stdout.listen((_) {});
+      process.stderr.listen((_) {});
+      if (mounted) {
+        setState(() {
+          _vmProcess = process;
+          _runningVmId = vm.id;
+        });
+      }
+      process.exitCode.then((code) {
+        if (!mounted) return;
+        setState(() {
+          _vmProcess = null;
+          _runningVmId = null;
+        });
+        _showMessage('Окно виртуальной машины закрыто (код завершения: $code).');
+      });
+      _showMessage('QEMU запущен. Окно виртуальной машины должно открыться отдельно.');
     } on ProcessException {
       _showMessage('Не удалось запустить выбранный QEMU. Проверь установку и зависимости QEMU.');
     } catch (error) {
@@ -540,11 +632,22 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: () => _startVm(vm),
+                onPressed: _runningVmId == vm.id || _vmProcess != null ? null : () => _startVm(vm),
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Запустить виртуальную машину'),
               ),
             ),
+            if (_runningVmId == vm.id) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _stopVm,
+                  icon: const Icon(Icons.stop),
+                  label: const Text('Остановить виртуальную машину'),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Row(
               children: [
@@ -599,7 +702,14 @@ class _HomePageState extends State<HomePage> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Настроить QEMU',
+            tooltip: 'Установить QEMU',
+            onPressed: _installingQemu ? null : _installQemu,
+            icon: _installingQemu
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.download),
+          ),
+          IconButton(
+            tooltip: 'Выбрать QEMU вручную',
             onPressed: _chooseQemuExecutable,
             icon: const Icon(Icons.settings),
           ),
@@ -714,7 +824,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 22),
                   const Text(
-                    'Windows: запуск x86_64 ISO и виртуальных дисков через QEMU. SystemBox ищет QEMU в PATH и стандартных папках; если не нашёл, его путь можно выбрать через значок настроек. Android и ARM backend пока не реализованы.',
+                    'Windows: запуск x86_64 ISO и виртуальных дисков через QEMU. SystemBox может установить QEMU через winget, найти его автоматически или принять путь вручную. Android, ARM, macOS и iOS backends пока не реализованы.',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
