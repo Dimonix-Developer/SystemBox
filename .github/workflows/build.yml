@@ -32,6 +32,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The Windows Flutter setup script uses the unzip command. It is not
+      # available on some hosted Windows images, so install it explicitly.
+      - name: Install unzip (Windows)
+        if: matrix.command == 'windows'
+        shell: pwsh
+        run: choco install unzip -y --no-progress
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -40,6 +47,43 @@ jobs:
 
       - name: Generate native platform projects
         run: flutter create --platforms=android,windows --project-name systembox .
+
+      # file_picker's Android lifecycle dependency declares minCompileSdk 36.
+      # Keep this as compileSdk only; targetSdk controls runtime behavior.
+      - name: Set Android compile SDK to 36
+        if: matrix.command == 'apk'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
+          for path in candidates:
+              if not path.exists():
+                  continue
+              source = path.read_text(encoding="utf-8")
+              updated, count = re.subn(
+                  r"compileSdk\\s*=\\s*flutter\\.compileSdkVersion",
+                  "compileSdk = 36",
+                  source,
+              )
+              if count == 0:
+                  updated, count = re.subn(
+                      r"compileSdkVersion\\s+flutter\\.compileSdkVersion",
+                      "compileSdkVersion 36",
+                      source,
+                  )
+              if count:
+                  path.write_text(updated, encoding="utf-8")
+                  print(f"Updated {path} to compileSdk 36")
+                  break
+          else:
+              raise SystemExit("Could not find Flutter compileSdk setting in android/app Gradle file")
+          PY
 
       - name: Install dependencies
         run: flutter pub get
