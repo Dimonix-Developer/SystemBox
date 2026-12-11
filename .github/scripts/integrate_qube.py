@@ -41,6 +41,10 @@ app_main = root / "app" / "src" / "main"
 java_src = qube / "qube-android-app" / "src" / "main" / "java"
 if java_src.exists():
     shutil.copytree(java_src, app_main / "java", dirs_exist_ok=True)
+license_dir = app_main / "assets" / "third_party" / "qubevm"
+license_dir.mkdir(parents=True, exist_ok=True)
+shutil.copy2(qube / "COPYING", license_dir / "COPYING")
+
 assets_src = qube / "qube-android-app" / "src" / "main" / "assets"
 if assets_src.exists():
     shutil.copytree(assets_src, app_main / "assets", dirs_exist_ok=True)
