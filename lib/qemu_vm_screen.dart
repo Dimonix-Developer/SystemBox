@@ -46,7 +46,7 @@ class _QemuVmScreenState extends State<QemuVmScreen> {
         'cpuCount': widget.cpuCount.clamp(1, 8),
         'architecture': widget.architecture,
       });
-      if (mounted) setState(() => _status = 'QubeVM запущен. Графический экран открылся отдельным окном.');
+      if (mounted) setState(() => _status = 'Окно QubeVM открыто. Ожидается запуск гостевой системы…');
     } on PlatformException catch (error) {
       if (mounted) setState(() => _status = error.message ?? 'Не удалось запустить QubeVM.');
     } catch (error) {
@@ -72,7 +72,7 @@ class _QemuVmScreenState extends State<QemuVmScreen> {
             Text(_status, textAlign: TextAlign.center),
             const SizedBox(height: 10),
             Text(
-              'QGE · ${widget.architecture} · ${widget.memoryMb} МБ RAM · ${widget.cpuCount} CPU',
+              'QGE · ${widget.architecture} · ${widget.memoryMb} МБ RAM · ${widget.cpuCount} CPU\nЗапуск гостевой ОС зависит от совместимости образа.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),
