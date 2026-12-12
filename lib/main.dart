@@ -714,11 +714,9 @@ class _HomePageState extends State<HomePage> {
             _detail('Графика', vm.graphicsMode == 'accelerated' ? 'Ускоренная' : 'Программная'),
             _detail('Сеть', vm.networkEnabled ? 'Включена' : 'Выключена'),
             const SizedBox(height: 16),
-            Text(
-              Platform.isAndroid
-                  ? 'Android: встроенный эмулятор v86 для x86-систем. Поддерживаются ISO и RAW/IMG; ARM64 и 64-битные ОС не поддерживаются.'
-                  : 'Windows: запуск через QEMU, как и раньше.',
-              style: const TextStyle(color: Colors.white70),
+            const Text(
+              'v86 запускает совместимые x86-системы прямо внутри SystemBox на Android, Windows, macOS и iOS. Для Windows дополнительно доступен прежний QEMU.',
+              style: TextStyle(color: Colors.white70),
             ),
             const SizedBox(height: 12),
             SizedBox(
