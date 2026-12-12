@@ -80,7 +80,17 @@ g = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion
 g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 30', g)
 g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 30', g)
 if 'project(":qube-android-lib")' not in g and "project(':qube-android-lib')" not in g:
-    g += '\n\ndependencies {\n    implementation(project(":qube-android-lib"))\n}\n'
+    if gradle.suffix == ".kts":
+        g += '\n\ndependencies {\n    implementation(project(":qube-android-lib"))\n    implementation("androidx.appcompat:appcompat:1.7.0")\n}\n'
+    else:
+        g += "\n\ndependencies {\n    implementation project(':qube-android-lib')\n    implementation 'androidx.appcompat:appcompat:1.7.0'\n}\n"
+elif "androidx.appcompat:appcompat" not in g:
+    # QubeEmuActivity extends QubeActivity, whose superclass is AppCompatActivity.
+    # The host app must also have AppCompat on its compile classpath.
+    if gradle.suffix == ".kts":
+        g += '\n\ndependencies { implementation("androidx.appcompat:appcompat:1.7.0") }\n'
+    else:
+        g += "\n\ndependencies { implementation 'androidx.appcompat:appcompat:1.7.0' }\n"
 gradle.write_text(g, encoding="utf-8")
 
 # Register QubeVM's in-app emulator Activity without adding a second launcher icon.
