@@ -78,10 +78,9 @@ public class QubeEmuActivity extends QubeActivity {
         if (value == null) return "x86_64";
         String v = value.toLowerCase();
         if (v.contains("aarch64") || v.contains("arm64")) return "aarch64";
-        if (v.contains("arm32")) return "arm";
-        if (v.equals("x86") || v.contains("i386") || v.contains("i686")) return "x86";
-        if (v.contains("ppc64")) return "ppc64";
-        if (v.contains("ppc")) return "ppc";
+        if (v.contains("arm32") || v.equals("arm")) return "aarch64";
+        if (v.equals("x86") || v.contains("i386") || v.contains("i686")) return "x86_64";
+        if (v.contains("ppc64") || v.contains("ppc")) return "ppc64";
         if (v.contains("sparc")) return "sparc";
         if (v.contains("m68k")) return "m68k";
         return "x86_64";
