@@ -775,6 +775,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _launchVm(VmProfile vm) async {
     if (Platform.isAndroid) {
+      if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
+        _showMessage('Файл образа недоступен. Импортируй образ повторно.');
+        return;
+      }
       try {
         await _qubeChannel.invokeMethod<bool>('open', {
           'imagePath': vm.sourcePath,
@@ -783,10 +787,6 @@ class _HomePageState extends State<HomePage> {
           'cpuCount': vm.cpuCount,
           'architecture': vm.architecture,
         });
-        if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
-          _showMessage('Файл образа недоступен. Импортируй образ повторно.');
-          return;
-        }
         _showMessage('Переданы образ и настройки в QEMU. Проверяй запуск гостевой системы.');
       } on PlatformException catch (error) {
         _showMessage('Не удалось открыть встроенный QEMU: ${error.message ?? error.code}');
