@@ -1,8 +1,8 @@
-name: Build SystemBox
+name: Build SystemBox Android
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feature/embedded-qemu-display]
   pull_request:
   workflow_dispatch:
 
@@ -10,34 +10,12 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build ${{ matrix.target }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: Android APK
-            runner: ubuntu-latest
-            command: apk
-            artifact: systembox-android-apk
-            file: build/app/outputs/flutter-apk/app-release.apk
-          - target: Windows
-            runner: windows-latest
-            command: windows
-            artifact: systembox-windows
-            file: build/windows/x64/runner/Release
-
-    runs-on: ${{ matrix.runner }}
+  android:
+    name: Android APK (v86)
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      # The Windows Flutter setup script uses the unzip command. It is not
-      # available on some hosted Windows images, so install it explicitly.
-      - name: Install unzip (Windows)
-        if: matrix.command == 'windows'
-        shell: pwsh
-        run: choco install unzip -y --no-progress
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -45,88 +23,59 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate native platform projects
-        run: flutter create --platforms=android,windows --project-name systembox .
+      - name: Generate Android project
+        run: flutter create --platforms=android --project-name systembox .
 
-      # QubeVM requires Android SDK 37; this also satisfies file_picker's minCompileSdk 36.
-      - name: Set Android compile SDK to 37
-        if: matrix.command == 'apk'
+      - name: Configure Android WebView networking
         shell: bash
         run: |
           python - <<'PY'
           from pathlib import Path
-
-          candidates = [
-              Path("android/app/build.gradle.kts"),
-              Path("android/app/build.gradle"),
-          ]
-
-          for path in candidates:
-              if not path.exists():
-                  continue
-
-              lines = path.read_text(encoding="utf-8").splitlines()
-              changed = False
-              found = False
-
-              for index, line in enumerate(lines):
-                  stripped = line.strip()
-                  if not (stripped.startswith("compileSdk") or stripped.startswith("compileSdkVersion")):
-                      continue
-
-                  found = True
-                  if "flutter.compileSdkVersion" in line:
-                      lines[index] = line.replace("flutter.compileSdkVersion", "37")
-                      changed = True
-                      break
-
-                  if "=" in line:
-                      left = line.split("=", 1)[0]
-                      lines[index] = left + "= 37"
-                      changed = True
-                      break
-
-                  parts = line.split()
-                  if len(parts) >= 2:
-                      lines[index] = parts[0] + " 37"
-                      changed = True
-                      break
-
-              if found:
-                  if changed:
-                      path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                      print(f"Set Android compile SDK to 37 in {path}")
-                  else:
-                      print(f"Android compile SDK is already explicitly configured in {path}")
-                  break
-          else:
-              raise SystemExit("No compileSdk declaration found in generated Android Gradle files")
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text(encoding="utf-8")
+          if "android.permission.INTERNET" not in s:
+              s = s.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
+          if "android:usesCleartextTraffic" not in s:
+              s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s, encoding="utf-8")
           PY
 
-      - name: Integrate QubeVM Android engine
-        if: matrix.command == 'apk'
+      - name: Prepare v86 emulator runtime
         shell: bash
         run: |
-          git clone --depth 1 --branch 7.1.7 https://github.com/rhn-1k/QubeVM.git /tmp/QubeVM
-          curl --fail --location --retry 3 \
-            https://github.com/rhn-1k/QubeVM/releases/download/7.1.7/qube-q11.1.4-android-arm64-v8a-release.apk \
-            --output /tmp/qubevm-arm64.apk
-          python .github/scripts/integrate_qube.py /tmp/QubeVM /tmp/qubevm-arm64.apk
+          npm install --prefix /tmp/v86 v86@latest --no-audit --no-fund
+          mkdir -p assets/v86/build assets/v86/bios
+          cp /tmp/v86/node_modules/v86/build/libv86.js assets/v86/build/libv86.js
+          cp /tmp/v86/node_modules/v86/build/v86.wasm assets/v86/build/v86.wasm
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/vgabios.bin --output assets/v86/bios/vgabios.bin
 
-      - name: Install dependencies
+      - name: Set Android compile SDK to 37
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")):
+              if not p.exists():
+                  continue
+              s = p.read_text(encoding="utf-8")
+              s = s.replace("flutter.compileSdkVersion", "37")
+              p.write_text(s, encoding="utf-8")
+              break
+          else:
+              raise SystemExit("No Android Gradle build file found")
+          PY
+
+      - name: Install Flutter dependencies
         run: flutter pub get
 
       - name: Build Android APK
-        if: matrix.command == 'apk'
         run: flutter build apk --release
 
-      - name: Build Windows application
-        if: matrix.command == 'windows'
-        run: flutter build windows --release
-
-      - name: Upload build artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.file }}
+          name: systembox-android-v86
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
