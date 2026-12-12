@@ -71,6 +71,13 @@ jobs:
         if: matrix.command == 'android'
         uses: docker/setup-buildx-action@v3
 
+      - name: Prepare embedded QEMU cache (Android)
+        if: matrix.command == 'android'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/systembox-qemu-out
+          key: systembox-podroid-qemu-arm64-v1
+
       - name: Build and package embedded ARM64 QEMU (Android)
         if: matrix.command == 'android'
         shell: bash
@@ -78,7 +85,10 @@ jobs:
           git clone --depth 1 https://github.com/ExTV/Podroid.git /tmp/podroid
           QEMU_VERSION=$(grep -E '^podroidQemuVersion=' /tmp/podroid/gradle.properties | cut -d= -f2)
           mkdir -p /tmp/systembox-qemu-out android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
-          docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final --cache-from type=gha,scope=systembox-qemu --cache-to type=gha,mode=max,scope=systembox-qemu --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
+          if [ ! -s /tmp/systembox-qemu-out/libqemu-system-aarch64.so ] || [ ! -s /tmp/systembox-qemu-out/libslirp.so ] || [ ! -s /tmp/systembox-qemu-out/libpodroid-launcher.so ] || [ ! -s /tmp/systembox-qemu-out/libpodroid-bridge.so ]; then
+            rm -rf /tmp/systembox-qemu-out/*
+            docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final --cache-from type=gha,scope=systembox-qemu --cache-to type=gha,mode=max,scope=systembox-qemu --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
+          fi
           cp /tmp/systembox-qemu-out/libqemu-system-aarch64.so android/app/src/main/jniLibs/arm64-v8a/
           cp /tmp/systembox-qemu-out/libslirp.so android/app/src/main/jniLibs/arm64-v8a/
           cp /tmp/systembox-qemu-out/libpodroid-launcher.so android/app/src/main/jniLibs/arm64-v8a/
