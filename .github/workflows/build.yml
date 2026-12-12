@@ -50,6 +50,17 @@ jobs:
       - name: Generate Flutter platform projects
         run: flutter create --platforms=android,windows,macos,ios --project-name systembox .
 
+      - name: Configure Windows WebView compiler compatibility
+        if: matrix.command == 'windows'
+        shell: pwsh
+        run: |
+          $path = "windows/CMakeLists.txt"
+          $content = Get-Content $path -Raw
+          if ($content -notmatch "_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS") {
+            $content = $content -replace "(cmake_minimum_required\([^\r\n]+\))", "$1`nadd_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)"
+            Set-Content -Path $path -Value $content -NoNewline
+          }
+
       - name: Prepare embedded v86 runtime
         shell: bash
         run: |
