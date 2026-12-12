@@ -72,9 +72,18 @@ jobs:
           mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
           docker cp "$cid:/libqemu-system-aarch64.so" android/app/src/main/jniLibs/arm64-v8a/
           docker cp "$cid:/libslirp.so" android/app/src/main/jniLibs/arm64-v8a/
+          docker cp "$cid:/libpodroid-launcher.so" android/app/src/main/jniLibs/arm64-v8a/
           docker cp "$cid:/qemu/efi-virtio.rom" android/app/src/main/assets/qemu/
           docker rm "$cid"
           chmod 755 android/app/src/main/jniLibs/arm64-v8a/*.so
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          if "useLegacyPackaging = true" not in s:
+              s = s.replace("android {", "android {\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
+          p.write_text(s, encoding="utf-8")
+          PY
 
       - name: Configure Android local WebView
         if: matrix.command == 'android'
