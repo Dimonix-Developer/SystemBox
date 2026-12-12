@@ -250,7 +250,7 @@ class _HomePageState extends State<HomePage> {
           const imageExtensions = ['.qcow2','.qcow','.img','.iso','.vhdx','.vhd','.vdi','.vmdk','.raw','.bin','.elf','.ipsw','.dmg','.ovf','.ova','.payload.bin'];
           for (final entry in archive) {
             if (!entry.isFile) continue;
-            final normalized = entry.name.replaceAll('\\\\', '/');
+            final normalized = entry.name.replaceAll('\\', '/');
             if (normalized.startsWith('/') || normalized.split('/').contains('..')) continue;
             if (foundImage == null && imageExtensions.any(normalized.toLowerCase().endsWith)) {
               foundImage = normalized;
