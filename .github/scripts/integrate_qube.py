@@ -7,6 +7,9 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
+# Flutter reads manifest attributes using the canonical android: prefix.
+ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+
 root = Path("android")
 qube = Path(sys.argv[1])
 apk = Path(sys.argv[2])
@@ -111,6 +114,11 @@ if not any(
         ns + "value": "2",
     })
 tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+# Flutter's detector requires the v2 marker under the canonical android prefix.
+manifest_text = manifest.read_text(encoding="utf-8")
+if 'android:name="flutterEmbedding"' not in manifest_text or 'android:value="2"' not in manifest_text:
+    raise SystemExit("Android manifest is missing the Flutter embedding v2 marker")
 
 # Remove obsolete v1 embedding references from any Android host source that
 # Flutter scans, while preserving all unrelated QubeVM Java/Kotlin code.
