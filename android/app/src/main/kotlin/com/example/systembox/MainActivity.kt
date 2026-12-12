@@ -1,5 +1,6 @@
 package com.example.systembox
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,9 +10,11 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
+import com.qubevm.main.QubeEmuActivity
 
 class MainActivity : FlutterActivity() {
     private val methodsName = "systembox/qemu"
+    private val qubeMethodsName = "systembox/qube"
     private val eventsName = "systembox/qemu/events"
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var qemu: Process? = null
@@ -57,6 +60,34 @@ class MainActivity : FlutterActivity() {
                     "stop" -> {
                         qemu?.destroy()
                         result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Flutter's QemuVmScreen uses this channel to open the bundled QubeVM runtime.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, qubeMethodsName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "open" -> {
+                        val imagePath = call.argument<String>("imagePath")
+                        if (imagePath.isNullOrBlank() || !File(imagePath).isFile) {
+                            result.error("IMAGE_NOT_FOUND", "Файл образа не найден.", null)
+                        } else {
+                            try {
+                                val intent = Intent(this, QubeEmuActivity::class.java).apply {
+                                    putExtra("imagePath", imagePath)
+                                    putExtra("name", call.argument<String>("name") ?: "Guest")
+                                    putExtra("memoryMb", call.argument<Int>("memoryMb") ?: 1024)
+                                    putExtra("cpuCount", call.argument<Int>("cpuCount") ?: 2)
+                                    putExtra("architecture", call.argument<String>("architecture") ?: "aarch64")
+                                }
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (e: Exception) {
+                                result.error("QUBEVМ_START_FAILED", e.message ?: "Не удалось открыть QubeVM.", null)
+                            }
+                        }
                     }
                     else -> result.notImplemented()
                 }
