@@ -225,37 +225,50 @@ class _HomePageState extends State<HomePage> {
           _showMessage('ZIP-файл пустой.');
           return;
         }
-        // Stream ZIP metadata from disk; selected image bytes are written directly to disk later.
-        zipInputStream = InputFileStream(path);
-        final archive = ZipDecoder().decodeStream(zipInputStream);
-        if (archive.isEmpty) {
-          _showMessage('Архив пустой или повреждён.');
-          return;
-        }
-        String? foundImage;
-        const imageExtensions = ['.qcow2','.qcow','.img','.iso','.vhdx','.vhd','.vdi','.vmdk','.raw','.bin','.elf','.ipsw','.dmg','.ovf','.ova','.payload.bin'];
-        for (final entry in archive) {
-          if (!entry.isFile) continue;
-          final normalized = entry.name.replaceAll('\\', '/');
-          if (normalized.startsWith('/') || normalized.split('/').contains('..')) continue;
-          if (foundImage == null && imageExtensions.any(normalized.toLowerCase().endsWith)) {
-            foundImage = normalized;
-            zipImageEntry = entry;
-          }
-        }
-        if (foundImage == null) {
-          // Firmware and OS packages can have their own internal layouts.
-          // Keep the package as an imported item, but mark it as unclassified.
-          if (lowerName.endsWith('.ipsw')) {
-            selectedImage = name;
-            detectedFormat = 'Apple IPSW firmware package';
-          } else {
-            _showMessage('В ZIP не найден известный образ. Добавить архив как пакет без проверки загрузки?');
+        final isPixelFactoryZip =
+            lowerName.contains('komodo-ap3a') && lowerName.endsWith('.zip');
+        if (isPixelFactoryZip) {
+          // Pixel factory bundles contain nested archives and several flash
+          // partitions. Never extract the first random .img as a VM disk.
+          selectedImage = name;
+          detectedFormat = 'Android Factory Image ZIP · Pixel · ARM64';
+          manifest = {
+            'os': 'Android (Pixel Factory Image)',
+            'architecture': 'ARM64',
+            'name': 'Android Pixel Factory Image',
+          };
+          importedImagePath = path;
+        } else {
+          // Generic ZIP import: find a single conventional VM image.
+          zipInputStream = InputFileStream(path);
+          final archive = ZipDecoder().decodeStream(zipInputStream);
+          if (archive.isEmpty) {
+            _showMessage('Архив пустой или повреждён.');
             return;
           }
-        } else {
-          selectedImage = foundImage;
-          detectedFormat = _formatLabel(foundImage.toLowerCase());
+          String? foundImage;
+          const imageExtensions = ['.qcow2','.qcow','.img','.iso','.vhdx','.vhd','.vdi','.vmdk','.raw','.bin','.elf','.ipsw','.dmg','.ovf','.ova','.payload.bin'];
+          for (final entry in archive) {
+            if (!entry.isFile) continue;
+            final normalized = entry.name.replaceAll('\\\\', '/');
+            if (normalized.startsWith('/') || normalized.split('/').contains('..')) continue;
+            if (foundImage == null && imageExtensions.any(normalized.toLowerCase().endsWith)) {
+              foundImage = normalized;
+              zipImageEntry = entry;
+            }
+          }
+          if (foundImage == null) {
+            if (lowerName.endsWith('.ipsw')) {
+              selectedImage = name;
+              detectedFormat = 'Apple IPSW firmware package';
+            } else {
+              _showMessage('В ZIP не найден известный образ. Добавить архив как пакет без проверки загрузки?');
+              return;
+            }
+          } else {
+            selectedImage = foundImage;
+            detectedFormat = _formatLabel(foundImage.toLowerCase());
+          }
         }
       } else {
         const supported = [
@@ -787,6 +800,17 @@ class _HomePageState extends State<HomePage> {
     }
     if (Platform.isAndroid || Platform.isWindows || Platform.isMacOS || Platform.isIOS) {
       final extension = vm.sourcePath.toLowerCase().split('.').last;
+      if (extension == 'zip' &&
+          vm.architecture.toLowerCase() == 'arm64' &&
+          (vm.archiveName.toLowerCase().contains('komodo-ap3a') ||
+           vm.name.toLowerCase().contains('pixel'))) {
+        _showMessage(
+          'Factory ZIP распознан: Android Pixel · ARM64. '
+          'Для запуска внутри SystemBox ещё требуется встроенный ARM64-виртуализатор '
+          'и настройка виртуального устройства Pixel. Архив сохранён, но запуск пока недоступен.',
+        );
+        return;
+      }
       if (!const {'iso', 'img', 'raw', 'bin'}.contains(extension)) {
         _showMessage('Встроенный v86 поддерживает ISO и RAW/IMG. QCOW2, VDI и VMDK не поддерживаются.');
         return;
