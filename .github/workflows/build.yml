@@ -116,6 +116,19 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Diagnose Android v1 embedding references
+        if: matrix.command == 'apk'
+        shell: bash
+        run: |
+          echo '--- legacy embedding references in Android project ---'
+          grep -RInE 'io\\.flutter\\.app\\.(FlutterActivity|FlutterFragmentActivity|FlutterApplication)|flutterEmbedding.{0,8}1' android || true
+          echo '--- Android manifests ---'
+          find android -name AndroidManifest.xml -print -exec grep -nE 'application|activity|flutterEmbedding|io\\.flutter' {} \\; || true
+          echo '--- generated host activity ---'
+          find android/app/src/main -iname '*MainActivity*' -print -exec sed -n '1,100p' {} \\; || true
+          echo '--- Flutter v1 detector ---'
+          grep -RIl 'Build failed due to use of deleted Android v1 embedding' "$FLUTTER_ROOT/packages/flutter_tools" | head -5 | xargs -r grep -n -B 12 -A 18 'Build failed due to use of deleted Android v1 embedding' || true
+
       - name: Build Android APK
         if: matrix.command == 'apk'
         run: flutter build apk --release
