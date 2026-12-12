@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:path_provider/path_provider.dart';
+import 'vm_engine.dart';
 import 'v86_vm_screen.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -148,6 +149,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final VmEngine _engine = VmEngine();
+  final Set<String> _running = {};
   static const _storageKey = 'systembox.vmProfiles.v1';
   final List<VmProfile> _machines = [];
   bool _loading = true;
@@ -711,9 +714,11 @@ class _HomePageState extends State<HomePage> {
             _detail('Графика', vm.graphicsMode == 'accelerated' ? 'Ускоренная' : 'Программная'),
             _detail('Сеть', vm.networkEnabled ? 'Включена' : 'Выключена'),
             const SizedBox(height: 16),
-            const Text(
-              'Android: запуск x86-системы через встроенный эмулятор v86. Поддерживаются ISO и RAW/IMG образы; 64-битные ОС не поддерживаются.',
-              style: TextStyle(color: Colors.white70),
+            Text(
+              Platform.isAndroid
+                  ? 'Android: встроенный эмулятор v86 для x86-систем. Поддерживаются ISO и RAW/IMG; ARM64 и 64-битные ОС не поддерживаются.'
+                  : 'Windows: запуск через QEMU, как и раньше.',
+              style: const TextStyle(color: Colors.white70),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -767,22 +772,49 @@ class _HomePageState extends State<HomePage> {
       _showMessage('Файл образа недоступен. Импортируй образ повторно.');
       return;
     }
-    final extension = vm.sourcePath.toLowerCase().split('.').last;
-    if (!const {'iso', 'img', 'raw', 'bin'}.contains(extension)) {
-      _showMessage('v86 поддерживает ISO и RAW/IMG образы. QCOW2, VDI и VMDK этим движком не запускаются.');
+    if (Platform.isAndroid) {
+      final extension = vm.sourcePath.toLowerCase().split('.').last;
+      if (!const {'iso', 'img', 'raw', 'bin'}.contains(extension)) {
+        _showMessage('На Android v86 поддерживает ISO и RAW/IMG. QCOW2, VDI и VMDK не поддерживаются.');
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => V86VmScreen(
+            title: vm.name,
+            imagePath: vm.sourcePath,
+            isIso: extension == 'iso',
+            memoryMb: vm.memoryMb.clamp(128, 512).toInt(),
+          ),
+        ),
+      );
       return;
     }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => V86VmScreen(
-          title: vm.name,
-          imagePath: vm.sourcePath,
-          isIso: extension == 'iso',
-          memoryMb: vm.memoryMb.clamp(128, 512).toInt(),
-        ),
-      ),
-    );
+    if (Platform.isWindows) {
+      try {
+        await _engine.start(
+          vm.id,
+          vm.sourcePath,
+          architecture: vm.architecture,
+          memoryMb: vm.memoryMb,
+          cpuCount: vm.cpuCount,
+          networkEnabled: vm.networkEnabled,
+        );
+        if (mounted) setState(() => _running.add(vm.id));
+        _showMessage('QEMU запущен. Окно гостевой системы открыто.');
+      } catch (e) {
+        _showMessage('Не удалось запустить QEMU: $e');
+      }
+      return;
+    }
+    _showMessage('Эта платформа пока не поддерживается.');
+  }
+
+  Future<void> _stopVm(VmProfile vm) async {
+    await _engine.stop(vm.id);
+    if (mounted) setState(() => _running.remove(vm.id));
+    _showMessage('Виртуальная машина остановлена.');
   }
 
   Widget _detail(String title, String value) => Padding(
