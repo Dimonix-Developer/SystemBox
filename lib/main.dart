@@ -813,7 +813,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       if (Platform.isAndroid &&
-          const {'ARM64', 'ARM32', 'x86_64', 'x86'}
+          const {'arm64', 'arm32', 'x86_64', 'x86'}
               .contains(vm.architecture.toLowerCase().replaceAll(' ', ''))) {
         if (!const {'iso', 'img', 'raw', 'bin', 'qcow2'}.contains(extension)) {
           _showMessage('QubeVM QGE поддерживает ISO, IMG, RAW, BIN и QCOW2.');
