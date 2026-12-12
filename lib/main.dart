@@ -813,10 +813,10 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       if (Platform.isAndroid &&
-          (vm.architecture.toLowerCase().contains('arm64') ||
-           vm.architecture.toLowerCase().contains('aarch64'))) {
+          const {'ARM64', 'ARM32', 'x86_64', 'x86'}
+              .contains(vm.architecture.toLowerCase().replaceAll(' ', ''))) {
         if (!const {'iso', 'img', 'raw', 'bin', 'qcow2'}.contains(extension)) {
-          _showMessage('ARM64 QEMU поддерживает ISO, IMG, RAW, BIN и QCOW2.');
+          _showMessage('QubeVM QGE поддерживает ISO, IMG, RAW, BIN и QCOW2.');
           return;
         }
         if (!mounted) return;
@@ -827,6 +827,7 @@ class _HomePageState extends State<HomePage> {
               imagePath: vm.sourcePath,
               memoryMb: vm.memoryMb,
               cpuCount: vm.cpuCount,
+              architecture: vm.architecture,
             ),
           ),
         );
