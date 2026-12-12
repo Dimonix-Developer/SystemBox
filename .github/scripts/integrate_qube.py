@@ -53,6 +53,111 @@ assets_src = qube / "qube-android-app" / "src" / "main" / "assets"
 if assets_src.exists():
     shutil.copytree(assets_src, app_main / "assets", dirs_exist_ok=True)
 
+# Replace the upstream demo launcher with a profile-aware SystemBox boot adapter.
+qube_activity = app_main / "java" / "com" / "qubevm" / "main" / "QubeEmuActivity.java"
+if qube_activity.exists():
+    qube_activity.write_text("""package com.qubevm.main;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.Intent;
+import android.widget.Toast;
+import com.max2idea.android.qube.log.Logger;
+import com.max2idea.android.qube.main.Config;
+import com.max2idea.android.qube.main.QubeActivity;
+import com.max2idea.android.qube.main.QubeApplication;
+import com.max2idea.android.qube.machine.MachineAction;
+import com.max2idea.android.qube.machine.MachineProperty;
+import com.max2idea.android.qube.main.ViewListener;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.File;
+
+public class QubeEmuActivity extends QubeActivity {
+    private static String guestArch(String value) {
+        if (value == null) return "x86_64";
+        String v = value.toLowerCase();
+        if (v.contains("aarch64") || v.contains("arm64")) return "aarch64";
+        if (v.contains("arm32")) return "arm";
+        if (v.equals("x86") || v.contains("i386") || v.contains("i686")) return "x86";
+        if (v.contains("ppc64")) return "ppc64";
+        if (v.contains("ppc")) return "ppc";
+        if (v.contains("sparc")) return "sparc";
+        if (v.contains("m68k")) return "m68k";
+        return "x86_64";
+    }
+
+    @Override public void onCreate(Bundle bundle) {
+        Intent launch = getIntent();
+        String archName = guestArch(launch.getStringExtra("architecture"));
+        QubeApplication.arch = Config.Arch.valueOf(archName);
+        Config.clientClass = this.getClass();
+        QubeApplication.applyArchQuirks();
+        super.onCreate(bundle);
+        Logger.setupLogFile("/qube/qube-log.txt");
+        String path = launch.getStringExtra("imagePath");
+        if (path != null && !path.isEmpty()) configureAndBoot(launch, path, archName);
+    }
+
+    private void configureAndBoot(Intent launch, String path, String archName) {
+        File image = new File(path);
+        if (!image.isFile() || !image.canRead()) {
+            Toast.makeText(this, "SystemBox: файл образа недоступен", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String profile = launch.getStringExtra("name");
+        if (profile == null || profile.trim().isEmpty()) profile = "Guest";
+        final String vmName = ("SystemBox " + profile).replaceAll("[^A-Za-z0-9 _.-]", "_");
+        final int memory = Math.max(256, launch.getIntExtra("memoryMb", 1024));
+        final int cpus = Math.max(1, Math.min(8, launch.getIntExtra("cpuCount", 2)));
+        final ViewListener listener = QubeApplication.getViewListener();
+        listener.onAction(MachineAction.CREATE_VM, vmName);
+        listener.onAction(MachineAction.LOAD_VM, vmName);
+        try {
+            JSONObject drive = new JSONObject();
+            boolean iso = image.getName().toLowerCase().endsWith(".iso");
+            drive.put("id", "drive_0");
+            drive.put("deviceType", iso ? "cdrom" : "disk");
+            drive.put("interfaceType", archName.equals("aarch64") || archName.equals("arm") ? "virtio" : "ide");
+            drive.put("path", image.getAbsolutePath());
+            drive.put("cache", "default");
+            drive.put("readOnly", false);
+            drive.put("bootIndex", 1);
+            JSONArray drives = new JSONArray();
+            drives.put(drive);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                listener.onFieldChange(MachineProperty.ARCH, archName);
+                listener.onFieldChange(MachineProperty.MEMORY, memory);
+                listener.onFieldChange(MachineProperty.CPUNUM, cpus);
+                listener.onFieldChange(MachineProperty.STORAGE_DEVICES, drives.toString());
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    try {
+                        startVM();
+                        Toast.makeText(this, "SystemBox: команда запуска QEMU отправлена", Toast.LENGTH_SHORT).show();
+                    } catch (Exception e) {
+                        Toast.makeText(this, "SystemBox QEMU: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                }, 1600);
+            }, 1200);
+        } catch (Exception e) {
+            Toast.makeText(this, "SystemBox: ошибка настройки образа: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void loadQEMULib() {
+        switch (QubeApplication.arch) {
+            case x86_64: System.loadLibrary("qemu-system-x86_64"); break;
+            case aarch64: System.loadLibrary("qemu-system-aarch64"); break;
+            case ppc64: System.loadLibrary("qemu-system-ppc64"); break;
+            case sparc: System.loadLibrary("qemu-system-sparc"); break;
+            case m68k: System.loadLibrary("qemu-system-m68k"); break;
+            default: throw new IllegalStateException("Unsupported guest architecture: " + QubeApplication.arch);
+        }
+    }
+}
+""", encoding="utf-8")
+
+
 # Release APKs contain the official, prebuilt ARM64 QEMU/JNI libraries.
 jni = app_main / "jniLibs" / "arm64-v8a"
 jni.mkdir(parents=True, exist_ok=True)
@@ -103,8 +208,10 @@ if application is None:
 # The QubeVM library manifest declares its own Application class and icon.
 # SystemBox must keep its Flutter host Application and launcher icon.
 tools_ns = "{http://schemas.android.com/tools}"
-application.set(tools_ns + "replace", "android:name,android:icon")
 ns = "{http://schemas.android.com/apk/res/android}"
+# QubeApplication initializes QEMU's database, storage and runtime environment.
+application.set(ns + "name", "com.max2idea.android.qube.main.QubeApplication")
+application.set(tools_ns + "replace", "android:name,android:icon")
 if not any(a.get(ns + "name") == "com.qubevm.main.QubeEmuActivity" for a in application.findall("activity")):
     ET.SubElement(application, "activity", {
         ns + "name": "com.qubevm.main.QubeEmuActivity",
@@ -180,7 +287,13 @@ class MainActivity : FlutterActivity() {{
                 when (call.method) {{
                     "open" -> {{
                         try {{
-                            startActivity(Intent(this, com.qubevm.main.QubeEmuActivity::class.java))
+                            val intent = Intent(this, com.qubevm.main.QubeEmuActivity::class.java)
+                            intent.putExtra("imagePath", call.argument<String>("imagePath"))
+                            intent.putExtra("name", call.argument<String>("name"))
+                            intent.putExtra("memoryMb", call.argument<Int>("memoryMb") ?: 1024)
+                            intent.putExtra("cpuCount", call.argument<Int>("cpuCount") ?: 2)
+                            intent.putExtra("architecture", call.argument<String>("architecture"))
+                            startActivity(intent)
                             result.success(true)
                         }} catch (error: Exception) {{
                             result.error("QUBE_START_FAILED", error.message, null)
@@ -214,7 +327,13 @@ public class MainActivity extends FlutterActivity {{
       .setMethodCallHandler((call, result) -> {{
         if ("open".equals(call.method)) {{
           try {{
-            startActivity(new Intent(this, com.qubevm.main.QubeEmuActivity.class));
+            Intent intent = new Intent(this, com.qubevm.main.QubeEmuActivity.class);
+            intent.putExtra("imagePath", call.argument("imagePath"));
+            intent.putExtra("name", call.argument("name"));
+            intent.putExtra("memoryMb", call.argument("memoryMb") instanceof Number ? ((Number) call.argument("memoryMb")).intValue() : 1024);
+            intent.putExtra("cpuCount", call.argument("cpuCount") instanceof Number ? ((Number) call.argument("cpuCount")).intValue() : 2);
+            intent.putExtra("architecture", call.argument("architecture"));
+            startActivity(intent);
             result.success(true);
           }} catch (Exception error) {{
             result.error("QUBE_START_FAILED", error.getMessage(), null);
