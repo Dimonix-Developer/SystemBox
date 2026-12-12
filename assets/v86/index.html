@@ -28,10 +28,11 @@ window.addEventListener("load",function(){
   const disk=q.get("disk");
   const kind=q.get("kind")||"iso";
   const memory=Math.max(128,Math.min(512,Number(q.get("memory"))||256))*1024*1024;
-  if(!window.V86Starter){setStatus("Ошибка: библиотека v86 не загружена.");return;}
+  const V86Constructor=window.V86||window.V86Starter;
+  if(typeof V86Constructor!=="function"){setStatus("Ошибка: библиотека v86 не загрузилась. Проверьте файл libv86.js.");return;}
   if(!disk){setStatus("Не выбран образ системы.");return;}
   try{
-    emulator=new V86Starter({
+    emulator=new V86Constructor({
       wasm_path:"build/v86.wasm",
       memory_size:memory,
       vga_memory_size:8*1024*1024,
