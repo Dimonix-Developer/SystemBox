@@ -18,23 +18,28 @@ jobs:
         include:
           - target: Android APK
             runner: ubuntu-latest
-            command: apk
-            artifact: systembox-android-apk-v86
-            file: build/app/outputs/flutter-apk/app-release.apk
+            command: android
+            artifact: systembox-android-v86
+            path: build/app/outputs/flutter-apk/app-release.apk
           - target: Windows
             runner: windows-latest
             command: windows
-            artifact: systembox-windows
-            file: build/windows/x64/runner/Release
+            artifact: systembox-windows-v86
+            path: build/windows/x64/runner/Release
+          - target: macOS
+            runner: macos-latest
+            command: macos
+            artifact: systembox-macos-v86
+            path: build/macos/Build/Products/Release/*.app
+          - target: iOS (unsigned)
+            runner: macos-latest
+            command: ios
+            artifact: systembox-ios-v86-unsigned
+            path: build/ios/iphoneos/*.app
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Install unzip (Windows)
-        if: matrix.command == 'windows'
-        shell: pwsh
-        run: choco install unzip -y --no-progress
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -42,27 +47,10 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate Android project
-        run: flutter create --platforms=android,windows --project-name systembox .
+      - name: Generate Flutter platform projects
+        run: flutter create --platforms=android,windows,macos,ios --project-name systembox .
 
-      - name: Configure Android WebView networking
-        if: matrix.command == 'apk'
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text(encoding="utf-8")
-          if "android.permission.INTERNET" not in s:
-              s = s.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
-              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />' + "\n    <application", 1)
-          if "android:usesCleartextTraffic" not in s:
-              s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
-          p.write_text(s, encoding="utf-8")
-          PY
-
-      - name: Prepare v86 emulator runtime
-        if: matrix.command == 'apk'
+      - name: Prepare embedded v86 runtime
         shell: bash
         run: |
           npm install --prefix /tmp/v86 v86@latest --no-audit --no-fund
@@ -72,37 +60,66 @@ jobs:
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/vgabios.bin --output assets/v86/bios/vgabios.bin
 
-      - name: Set Android compile SDK to 37
-        if: matrix.command == 'apk'
+      - name: Configure Android local WebView
+        if: matrix.command == 'android'
         shell: bash
         run: |
           python - <<'PY'
           from pathlib import Path
-          for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")):
-              if not p.exists():
-                  continue
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text(encoding="utf-8")
+          if "android.permission.INTERNET" not in s:
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          if "android:usesCleartextTraffic" not in s:
+              s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s, encoding="utf-8")
+          PY
+
+      - name: Configure Apple local WebView networking
+        if: matrix.command == 'ios' || matrix.command == 'macos'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("ios/Runner/Info.plist") if Path("ios/Runner/Info.plist").exists() else None
+          if p:
               s = p.read_text(encoding="utf-8")
-              s = s.replace("flutter.compileSdkVersion", "37")
+              key = '<key>NSAppTransportSecurity</key>'
+              if key not in s:
+                  s = s.replace('</dict>', '<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\n</dict>', 1)
               p.write_text(s, encoding="utf-8")
-              break
-          else:
-              raise SystemExit("No Android Gradle build file found")
+          for p in (Path("macos/Runner/DebugProfile.entitlements"), Path("macos/Runner/Release.entitlements")):
+              if p.exists():
+                  s = p.read_text(encoding="utf-8")
+                  for entitlement in ("com.apple.security.network.client", "com.apple.security.network.server"):
+                      key = f'<key>{entitlement}</key>'
+                      if key not in s:
+                          s = s.replace('</dict>', f'{key}<true/>\n</dict>', 1)
+                  p.write_text(s, encoding="utf-8")
           PY
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
       - name: Build Android APK
-        if: matrix.command == 'apk'
+        if: matrix.command == 'android'
         run: flutter build apk --release
 
-      - name: Build Windows application
+      - name: Build Windows app
         if: matrix.command == 'windows'
         run: flutter build windows --release
 
-      - name: Upload build artifact
+      - name: Build macOS app
+        if: matrix.command == 'macos'
+        run: flutter build macos --release
+
+      - name: Build unsigned iOS app
+        if: matrix.command == 'ios'
+        run: flutter build ios --release --no-codesign
+
+      - name: Upload platform artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.file }}
+          path: ${{ matrix.path }}
           if-no-files-found: error
