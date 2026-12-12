@@ -54,7 +54,8 @@ jobs:
         shell: bash
         run: |
           npm install --prefix /tmp/v86 v86@latest --no-audit --no-fund
-          mkdir -p assets/v86/build assets/v86/bios
+          mkdir -p assets/v86/build assets/v86/bios assets/qemu
+          touch assets/qemu/.keep
           cp /tmp/v86/node_modules/v86/build/libv86.js assets/v86/build/libv86.js
           cp /tmp/v86/node_modules/v86/build/v86.wasm assets/v86/build/v86.wasm
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
@@ -93,7 +94,7 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           s = p.read_text(encoding="utf-8")
           if "useLegacyPackaging = true" not in s:
-              s = s.replace("android {", "android {\\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
+              s = s.replace("android {", "android {\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
           p.write_text(s, encoding="utf-8")
           PY
 
@@ -106,7 +107,7 @@ jobs:
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text(encoding="utf-8")
           if "android.permission.INTERNET" not in s:
-              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
           if "android:usesCleartextTraffic" not in s:
               s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           p.write_text(s, encoding="utf-8")
@@ -123,7 +124,7 @@ jobs:
               s = p.read_text(encoding="utf-8")
               key = '<key>NSAppTransportSecurity</key>'
               if key not in s:
-                  s = s.replace('</dict>', '<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\\n</dict>', 1)
+                  s = s.replace('</dict>', '<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\n</dict>', 1)
               p.write_text(s, encoding="utf-8")
           for p in (Path("macos/Runner/DebugProfile.entitlements"), Path("macos/Runner/Release.entitlements")):
               if p.exists():
@@ -131,7 +132,7 @@ jobs:
                   for entitlement in ("com.apple.security.network.client", "com.apple.security.network.server"):
                       key = f'<key>{entitlement}</key>'
                       if key not in s:
-                          s = s.replace('</dict>', f'{key}<true/>\\n</dict>', 1)
+                          s = s.replace('</dict>', f'{key}<true/>\n</dict>', 1)
                   p.write_text(s, encoding="utf-8")
           PY
 
