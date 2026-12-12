@@ -35,7 +35,7 @@ jobs:
           s = p.read_text(encoding="utf-8")
           if "android.permission.INTERNET" not in s:
               s = s.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
-              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />' + "\n    <application", 1)
           if "android:usesCleartextTraffic" not in s:
               s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           p.write_text(s, encoding="utf-8")
