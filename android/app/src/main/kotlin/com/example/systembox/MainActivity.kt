@@ -72,9 +72,13 @@ class MainActivity : FlutterActivity() {
         val executable = File(nativeDir, "libqemu-system-aarch64.so")
         if (!executable.exists()) throw IllegalStateException("Встроенный ARM64 QEMU отсутствует в APK.")
         executable.setExecutable(true, true)
-        val firmware = File(filesDir, "efi-virtio.rom")
-        if (!firmware.exists()) assets.open("qemu/efi-virtio.rom").use { input ->
-            firmware.outputStream().use { output -> input.copyTo(output) }
+        val firmwareCode = File(filesDir, "AAVMF_CODE.fd")
+        val firmwareVars = File(filesDir, "AAVMF_VARS.fd")
+        if (!firmwareCode.exists()) assets.open("qemu/AAVMF_CODE.fd").use { input ->
+            firmwareCode.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!firmwareVars.exists()) assets.open("qemu/AAVMF_VARS.fd").use { input ->
+            firmwareVars.outputStream().use { output -> input.copyTo(output) }
         }
         val ext = image.extension.lowercase()
         val launcher = File(nativeDir, "libpodroid-launcher.so")
@@ -87,12 +91,13 @@ class MainActivity : FlutterActivity() {
             args.add(executable.absolutePath)
         }
         args.addAll(listOf(
-            "-machine", "virt",
+            "-machine", "virt,gic-version=3",
             "-cpu", "max",
             "-accel", "tcg,thread=multi",
             "-m", memoryMb.coerceIn(256, 4096).toString(),
             "-smp", cpuCount.coerceIn(1, 4).toString(),
-            "-bios", firmware.absolutePath,
+            "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=${firmwareCode.absolutePath}",
+            "-drive", "if=pflash,format=raw,unit=1,file=${firmwareVars.absolutePath}",
             "-display", "none",
             "-monitor", "none",
             "-serial", "stdio",
