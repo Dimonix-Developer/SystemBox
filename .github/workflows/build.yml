@@ -50,7 +50,6 @@ jobs:
       - name: Generate Flutter platform projects
         run: flutter create --platforms=android,windows,macos,ios --project-name systembox .
 
-
       - name: Prepare embedded v86 runtime
         shell: bash
         run: |
@@ -61,13 +60,23 @@ jobs:
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/vgabios.bin --output assets/v86/bios/vgabios.bin
 
+      - name: Set up ARM64 emulation for Docker
+        if: matrix.command == 'android'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        if: matrix.command == 'android'
+        uses: docker/setup-buildx-action@v3
+
       - name: Build and package embedded ARM64 QEMU (Android)
         if: matrix.command == 'android'
         shell: bash
         run: |
           git clone --depth 1 https://github.com/ExTV/Podroid.git /tmp/podroid
           QEMU_VERSION=$(grep -E '^podroidQemuVersion=' /tmp/podroid/gradle.properties | cut -d= -f2)
-          docker build --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final -t systembox-qemu /tmp/podroid
+          docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final --load -t systembox-qemu /tmp/podroid
           cid=$(docker create systembox-qemu)
           mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
           docker cp "$cid:/libqemu-system-aarch64.so" android/app/src/main/jniLibs/arm64-v8a/
@@ -84,7 +93,7 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           s = p.read_text(encoding="utf-8")
           if "useLegacyPackaging = true" not in s:
-              s = s.replace("android {", "android {\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
+              s = s.replace("android {", "android {\\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
           p.write_text(s, encoding="utf-8")
           PY
 
@@ -97,7 +106,7 @@ jobs:
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text(encoding="utf-8")
           if "android.permission.INTERNET" not in s:
-              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\\n    <application', 1)
           if "android:usesCleartextTraffic" not in s:
               s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           p.write_text(s, encoding="utf-8")
@@ -114,7 +123,7 @@ jobs:
               s = p.read_text(encoding="utf-8")
               key = '<key>NSAppTransportSecurity</key>'
               if key not in s:
-                  s = s.replace('</dict>', '<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\n</dict>', 1)
+                  s = s.replace('</dict>', '<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\\n</dict>', 1)
               p.write_text(s, encoding="utf-8")
           for p in (Path("macos/Runner/DebugProfile.entitlements"), Path("macos/Runner/Release.entitlements")):
               if p.exists():
@@ -122,7 +131,7 @@ jobs:
                   for entitlement in ("com.apple.security.network.client", "com.apple.security.network.server"):
                       key = f'<key>{entitlement}</key>'
                       if key not in s:
-                          s = s.replace('</dict>', f'{key}<true/>\n</dict>', 1)
+                          s = s.replace('</dict>', f'{key}<true/>\\n</dict>', 1)
                   p.write_text(s, encoding="utf-8")
           PY
 
