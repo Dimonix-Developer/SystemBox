@@ -729,9 +729,24 @@ class _HomePageState extends State<HomePage> {
                   _launchVm(vm);
                 },
                 icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Запустить внутри SystemBox'),
+                label: const Text('Запустить внутри SystemBox (v86)'),
               ),
             ),
+            if (Platform.isWindows)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _launchQemuVm(vm);
+                    },
+                    icon: const Icon(Icons.desktop_windows_outlined),
+                    label: const Text('Дополнительно: запуск через QEMU'),
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
@@ -772,10 +787,10 @@ class _HomePageState extends State<HomePage> {
       _showMessage('Файл образа недоступен. Импортируй образ повторно.');
       return;
     }
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isWindows || Platform.isMacOS || Platform.isIOS) {
       final extension = vm.sourcePath.toLowerCase().split('.').last;
       if (!const {'iso', 'img', 'raw', 'bin'}.contains(extension)) {
-        _showMessage('На Android v86 поддерживает ISO и RAW/IMG. QCOW2, VDI и VMDK не поддерживаются.');
+        _showMessage('Встроенный v86 поддерживает ISO и RAW/IMG. QCOW2, VDI и VMDK не поддерживаются.');
         return;
       }
       if (!mounted) return;
@@ -791,24 +806,29 @@ class _HomePageState extends State<HomePage> {
       );
       return;
     }
-    if (Platform.isWindows) {
-      try {
-        await _engine.start(
-          vm.id,
-          vm.sourcePath,
-          architecture: vm.architecture,
-          memoryMb: vm.memoryMb,
-          cpuCount: vm.cpuCount,
-          networkEnabled: vm.networkEnabled,
-        );
-        if (mounted) setState(() => _running.add(vm.id));
-        _showMessage('QEMU запущен. Окно гостевой системы открыто.');
-      } catch (e) {
-        _showMessage('Не удалось запустить QEMU: $e');
-      }
+    _showMessage('Эта платформа пока не поддерживается.');
+  }
+
+  Future<void> _launchQemuVm(VmProfile vm) async {
+    if (!Platform.isWindows) return;
+    if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
+      _showMessage('Файл образа недоступен. Импортируй образ повторно.');
       return;
     }
-    _showMessage('Эта платформа пока не поддерживается.');
+    try {
+      await _engine.start(
+        vm.id,
+        vm.sourcePath,
+        architecture: vm.architecture,
+        memoryMb: vm.memoryMb,
+        cpuCount: vm.cpuCount,
+        networkEnabled: vm.networkEnabled,
+      );
+      if (mounted) setState(() => _running.add(vm.id));
+      _showMessage('QEMU запущен. Окно гостевой системы открыто.');
+    } catch (e) {
+      _showMessage('Не удалось запустить QEMU: $e');
+    }
   }
 
   Future<void> _stopVm(VmProfile vm) async {
