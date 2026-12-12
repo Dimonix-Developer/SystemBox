@@ -152,7 +152,6 @@ class _HomePageState extends State<HomePage> {
   final List<VmProfile> _machines = [];
   bool _loading = true;
   bool _importing = false;
-  static const MethodChannel _qubeChannel = MethodChannel('systembox/qube');
   final VmEngine _engine = VmEngine();
   final Set<String> _running = {};
 
@@ -716,10 +715,10 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 16),
             Text(
               _running.contains(vm.id)
-                  ? 'QEMU работает. Окно гостевой системы открыто отдельно.'
+                  ? 'QEMU работает.'
                   : (Platform.isWindows
                       ? 'Запуск Windows через QEMU. QEMU должен быть установлен отдельно.'
-                      : 'На этой платформе QEMU ещё не подключён.'),
+                      : 'Встроенный экран виртуальной машины ещё не подключён. Отдельное окно не будет открываться.'),
               style: TextStyle(color: _running.contains(vm.id) ? Colors.lightGreenAccent : Colors.orangeAccent),
             ),
             const SizedBox(height: 12),
@@ -775,24 +774,9 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _launchVm(VmProfile vm) async {
     if (Platform.isAndroid) {
-      if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
-        _showMessage('Файл образа недоступен. Импортируй образ повторно.');
-        return;
-      }
-      try {
-        await _qubeChannel.invokeMethod<bool>('open', {
-          'imagePath': vm.sourcePath,
-          'name': vm.name,
-          'memoryMb': vm.memoryMb,
-          'cpuCount': vm.cpuCount,
-          'architecture': vm.architecture,
-        });
-        _showMessage('Переданы образ и настройки в QEMU. Проверяй запуск гостевой системы.');
-      } on PlatformException catch (error) {
-        _showMessage('Не удалось открыть встроенный QEMU: ${error.message ?? error.code}');
-      } catch (error) {
-        _showMessage('Ошибка запуска встроенного QEMU: $error');
-      }
+      _showMessage(
+        'Отдельный экран QubeVM отключён. Для запуска нужен встроенный видеовывод и управление касаниями; пока этот мост не готов, образ не запускается.',
+      );
       return;
     }
     if (!Platform.isWindows) {
