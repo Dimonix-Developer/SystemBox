@@ -24,3 +24,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/v86/
+    - assets/v86/build/
+    - assets/v86/bios/
