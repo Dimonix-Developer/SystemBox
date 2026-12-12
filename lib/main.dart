@@ -812,6 +812,26 @@ class _HomePageState extends State<HomePage> {
         );
         return;
       }
+      if (Platform.isAndroid &&
+          (vm.architecture.toLowerCase().contains('arm64') ||
+           vm.architecture.toLowerCase().contains('aarch64'))) {
+        if (!const {'iso', 'img', 'raw', 'bin', 'qcow2'}.contains(extension)) {
+          _showMessage('ARM64 QEMU поддерживает ISO, IMG, RAW, BIN и QCOW2.');
+          return;
+        }
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => QemuVmScreen(
+              title: vm.name,
+              imagePath: vm.sourcePath,
+              memoryMb: vm.memoryMb,
+              cpuCount: vm.cpuCount,
+            ),
+          ),
+        );
+        return;
+      }
       if (!const {'iso', 'img', 'raw', 'bin'}.contains(extension)) {
         _showMessage('Встроенный v86 поддерживает ISO и RAW/IMG. QCOW2, VDI и VMDK не поддерживаются.');
         return;
