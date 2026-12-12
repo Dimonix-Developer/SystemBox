@@ -77,8 +77,16 @@ class MainActivity : FlutterActivity() {
             firmware.outputStream().use { output -> input.copyTo(output) }
         }
         val ext = image.extension.lowercase()
-        val args = mutableListOf(
-            executable.absolutePath,
+        val launcher = File(nativeDir, "libpodroid-launcher.so")
+        val args = mutableListOf<String>()
+        if (launcher.exists()) {
+            launcher.setExecutable(true, true)
+            args.add(launcher.absolutePath)
+            args.add(executable.absolutePath)
+        } else {
+            args.add(executable.absolutePath)
+        }
+        args.addAll(listOf(
             "-machine", "virt",
             "-cpu", "max",
             "-accel", "tcg,thread=multi",
@@ -89,7 +97,7 @@ class MainActivity : FlutterActivity() {
             "-monitor", "none",
             "-serial", "stdio",
             "-no-reboot"
-        )
+        ))
         if (ext == "iso") {
             args.addAll(listOf("-cdrom", image.absolutePath, "-boot", "order=d"))
         } else {
