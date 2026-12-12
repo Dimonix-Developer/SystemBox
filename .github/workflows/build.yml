@@ -35,7 +35,7 @@ jobs:
             runner: macos-latest
             command: ios
             artifact: systembox-ios-v86-unsigned
-            path: build/ios/iphoneos/*.app
+            path: build/ios/unsigned/SystemBox.ipa
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
@@ -78,7 +78,7 @@ jobs:
           git clone --depth 1 https://github.com/ExTV/Podroid.git /tmp/podroid
           QEMU_VERSION=$(grep -E '^podroidQemuVersion=' /tmp/podroid/gradle.properties | cut -d= -f2)
           mkdir -p /tmp/systembox-qemu-out android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
-          docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
+          docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final --cache-from type=gha,scope=systembox-qemu --cache-to type=gha,mode=max,scope=systembox-qemu --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
           cp /tmp/systembox-qemu-out/libqemu-system-aarch64.so android/app/src/main/jniLibs/arm64-v8a/
           cp /tmp/systembox-qemu-out/libslirp.so android/app/src/main/jniLibs/arm64-v8a/
           cp /tmp/systembox-qemu-out/libpodroid-launcher.so android/app/src/main/jniLibs/arm64-v8a/
@@ -156,6 +156,15 @@ jobs:
       - name: Build unsigned iOS app
         if: matrix.command == 'ios'
         run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned iOS IPA
+        if: matrix.command == 'ios'
+        shell: bash
+        run: |
+          mkdir -p build/ios/unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/unsigned/Payload/Runner.app
+          cd build/ios/unsigned
+          zip -qry SystemBox.ipa Payload
 
       - name: Upload platform artifact
         uses: actions/upload-artifact@v4
