@@ -114,8 +114,12 @@ class _V86VmScreenState extends State<V86VmScreen> {
       response.add(bytes);
       await response.close();
     } catch (_) {
-      if (!response.headersSent) response.statusCode = HttpStatus.internalServerError;
-      await response.close();
+      try {
+        response.statusCode = HttpStatus.internalServerError;
+        await response.close();
+      } catch (_) {
+        // The response may already have been closed.
+      }
     }
   }
 
