@@ -61,23 +61,6 @@ jobs:
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/vgabios.bin --output assets/v86/bios/vgabios.bin
 
-      - name: Set up ARM64 emulation for Docker
-        if: matrix.command == 'android'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Set up Docker Buildx
-        if: matrix.command == 'android'
-        uses: docker/setup-buildx-action@v3
-
-      - name: Prepare embedded QEMU cache (Android)
-        if: matrix.command == 'android'
-        uses: actions/cache@v4
-        with:
-          path: /tmp/systembox-qemu-out
-          key: systembox-podroid-qemu-arm64-v1
-
       - name: Resolve Podroid QEMU version (Android)
         if: matrix.command == 'android'
         id: podroid
@@ -95,22 +78,33 @@ jobs:
           path: |
             android/app/src/main/jniLibs/arm64-v8a
             android/app/src/main/assets/qemu
-          key: systembox-podroid-qemu-${{ runner.os }}-${{ steps.podroid.outputs.qemu_version }}-v1
+          key: systembox-podroid-qemu-${{ runner.os }}-${{ steps.podroid.outputs.qemu_version }}-v2
 
-      - name: Build and package embedded ARM64 QEMU (Android)
+      - name: Download last successful Android build as QEMU source
+        if: matrix.command == 'android' && steps.qemu-cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: systembox-android-v86
+          path: /tmp/systembox-previous
+          run-id: 48977998343
+          github-token: ${{ github.token }}
+
+      - name: Extract prebuilt QEMU libraries (Android)
         if: matrix.command == 'android' && steps.qemu-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          mkdir -p /tmp/systembox-qemu-out android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
-          docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=${{ steps.podroid.outputs.qemu_version }}" --target final --cache-from type=gha,scope=systembox-qemu --cache-to type=gha,mode=max,scope=systembox-qemu --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
-          cp /tmp/systembox-qemu-out/libqemu-system-aarch64.so android/app/src/main/jniLibs/arm64-v8a/
-          cp /tmp/systembox-qemu-out/libslirp.so android/app/src/main/jniLibs/arm64-v8a/
-          cp /tmp/systembox-qemu-out/libpodroid-launcher.so android/app/src/main/jniLibs/arm64-v8a/
-          cp /tmp/systembox-qemu-out/libpodroid-bridge.so android/app/src/main/jniLibs/arm64-v8a/
-          sudo apt-get update
-          sudo apt-get install -y qemu-efi-aarch64
-          cp /usr/share/AAVMF/AAVMF_CODE.fd android/app/src/main/assets/qemu/
-          cp /usr/share/AAVMF/AAVMF_VARS.fd android/app/src/main/assets/qemu/
+          set -euo pipefail
+          APK=/tmp/systembox-previous/app-release.apk
+          test -f "$APK"
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
+          for lib in libqemu-system-aarch64.so libslirp.so libpodroid-launcher.so libpodroid-bridge.so; do
+            unzip -p "$APK" "lib/arm64-v8a/$lib" > "android/app/src/main/jniLibs/arm64-v8a/$lib"
+            test -s "android/app/src/main/jniLibs/arm64-v8a/$lib"
+          done
+          for firmware in AAVMF_CODE.fd AAVMF_VARS.fd; do
+            unzip -p "$APK" "assets/qemu/$firmware" > "android/app/src/main/assets/qemu/$firmware"
+            test -s "android/app/src/main/assets/qemu/$firmware"
+          done
           chmod 755 android/app/src/main/jniLibs/arm64-v8a/*.so
 
       - name: Ensure Android QEMU packaging configuration
