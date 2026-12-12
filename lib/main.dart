@@ -779,7 +779,7 @@ class _HomePageState extends State<HomePage> {
           title: vm.name,
           imagePath: vm.sourcePath,
           isIso: extension == 'iso',
-          memoryMb: vm.memoryMb.clamp(128, 512),
+          memoryMb: vm.memoryMb.clamp(128, 512).toInt(),
         ),
       ),
     );
