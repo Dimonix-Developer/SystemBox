@@ -61,6 +61,21 @@ jobs:
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
           curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/vgabios.bin --output assets/v86/bios/vgabios.bin
 
+      - name: Build and package embedded ARM64 QEMU (Android)
+        if: matrix.command == 'android'
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/ExTV/Podroid.git /tmp/podroid
+          QEMU_VERSION=$(grep -E '^podroidQemuVersion=' /tmp/podroid/gradle.properties | cut -d= -f2)
+          docker build --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final -t systembox-qemu /tmp/podroid
+          cid=$(docker create systembox-qemu)
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
+          docker cp "$cid:/libqemu-system-aarch64.so" android/app/src/main/jniLibs/arm64-v8a/
+          docker cp "$cid:/libslirp.so" android/app/src/main/jniLibs/arm64-v8a/
+          docker cp "$cid:/qemu/efi-virtio.rom" android/app/src/main/assets/qemu/
+          docker rm "$cid"
+          chmod 755 android/app/src/main/jniLibs/arm64-v8a/*.so
+
       - name: Configure Android local WebView
         if: matrix.command == 'android'
         shell: bash
