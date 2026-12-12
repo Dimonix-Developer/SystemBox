@@ -26,3 +26,4 @@ flutter:
     - assets/v86/
     - assets/v86/build/
     - assets/v86/bios/
+    - assets/qemu/
