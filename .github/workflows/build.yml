@@ -2,7 +2,7 @@ name: Build SystemBox
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feature/embedded-qemu-display]
   pull_request:
   workflow_dispatch:
 
@@ -18,26 +18,28 @@ jobs:
         include:
           - target: Android APK
             runner: ubuntu-latest
-            command: apk
-            artifact: systembox-android-apk
-            file: build/app/outputs/flutter-apk/app-release.apk
+            command: android
+            artifact: systembox-android-v86
+            path: build/app/outputs/flutter-apk/app-release.apk
           - target: Windows
             runner: windows-latest
             command: windows
-            artifact: systembox-windows
-            file: build/windows/x64/runner/Release
-
+            artifact: systembox-windows-v86
+            path: build/windows/x64/runner/Release
+          - target: macOS
+            runner: macos-latest
+            command: macos
+            artifact: systembox-macos-v86
+            path: build/macos/Build/Products/Release/*.app
+          - target: iOS (unsigned)
+            runner: macos-latest
+            command: ios
+            artifact: systembox-ios-v86-unsigned
+            path: build/ios/unsigned/SystemBox.ipa
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      # The Windows Flutter setup script uses the unzip command. It is not
-      # available on some hosted Windows images, so install it explicitly.
-      - name: Install unzip (Windows)
-        if: matrix.command == 'windows'
-        shell: pwsh
-        run: choco install unzip -y --no-progress
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -45,88 +47,165 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate native platform projects
-        run: flutter create --platforms=android,windows --project-name systembox .
+      - name: Generate Flutter platform projects
+        run: flutter create --platforms=android,windows,macos,ios --project-name systembox .
 
-      # QubeVM requires Android SDK 37; this also satisfies file_picker's minCompileSdk 36.
-      - name: Set Android compile SDK to 37
-        if: matrix.command == 'apk'
+      - name: Prepare embedded v86 runtime
+        shell: bash
+        run: |
+          npm install --prefix /tmp/v86 v86@latest --no-audit --no-fund
+          mkdir -p assets/v86/build assets/v86/bios assets/qemu
+          touch assets/qemu/.keep
+          cp /tmp/v86/node_modules/v86/build/libv86.js assets/v86/build/libv86.js
+          cp /tmp/v86/node_modules/v86/build/v86.wasm assets/v86/build/v86.wasm
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/seabios.bin --output assets/v86/bios/seabios.bin
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/copy/v86/master/bios/vgabios.bin --output assets/v86/bios/vgabios.bin
+
+      - name: Resolve Podroid QEMU version (Android)
+        if: matrix.command == 'android'
+        id: podroid
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/ExTV/Podroid.git /tmp/podroid
+          QEMU_VERSION=$(grep -E '^podroidQemuVersion=' /tmp/podroid/gradle.properties | cut -d= -f2)
+          echo "qemu_version=$QEMU_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Restore prebuilt QEMU libraries (Android)
+        if: matrix.command == 'android'
+        id: qemu-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/src/main/jniLibs/arm64-v8a
+            android/app/src/main/assets/qemu
+          key: systembox-podroid-qemu-${{ runner.os }}-${{ steps.podroid.outputs.qemu_version }}-v2
+
+      - name: Download last successful Android build as QEMU source
+        if: matrix.command == 'android' && steps.qemu-cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: systembox-android-v86
+          path: /tmp/systembox-previous
+          run-id: 48977998343
+          github-token: ${{ github.token }}
+
+      - name: Extract prebuilt QEMU libraries (Android)
+        if: matrix.command == 'android' && steps.qemu-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=/tmp/systembox-previous/app-release.apk
+          test -f "$APK"
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
+          for lib in libqemu-system-aarch64.so libslirp.so libpodroid-launcher.so libpodroid-bridge.so; do
+            unzip -p "$APK" "lib/arm64-v8a/$lib" > "android/app/src/main/jniLibs/arm64-v8a/$lib"
+            test -s "android/app/src/main/jniLibs/arm64-v8a/$lib"
+          done
+          for firmware in AAVMF_CODE.fd AAVMF_VARS.fd; do
+            unzip -p "$APK" "assets/qemu/$firmware" > "android/app/src/main/assets/qemu/$firmware"
+            test -s "android/app/src/main/assets/qemu/$firmware"
+          done
+          chmod 755 android/app/src/main/jniLibs/arm64-v8a/*.so
+
+      - name: Ensure Android QEMU packaging configuration
+        if: matrix.command == 'android'
         shell: bash
         run: |
           python - <<'PY'
           from pathlib import Path
-
-          candidates = [
-              Path("android/app/build.gradle.kts"),
-              Path("android/app/build.gradle"),
-          ]
-
-          for path in candidates:
-              if not path.exists():
-                  continue
-
-              lines = path.read_text(encoding="utf-8").splitlines()
-              changed = False
-              found = False
-
-              for index, line in enumerate(lines):
-                  stripped = line.strip()
-                  if not (stripped.startswith("compileSdk") or stripped.startswith("compileSdkVersion")):
-                      continue
-
-                  found = True
-                  if "flutter.compileSdkVersion" in line:
-                      lines[index] = line.replace("flutter.compileSdkVersion", "37")
-                      changed = True
-                      break
-
-                  if "=" in line:
-                      left = line.split("=", 1)[0]
-                      lines[index] = left + "= 37"
-                      changed = True
-                      break
-
-                  parts = line.split()
-                  if len(parts) >= 2:
-                      lines[index] = parts[0] + " 37"
-                      changed = True
-                      break
-
-              if found:
-                  if changed:
-                      path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                      print(f"Set Android compile SDK to 37 in {path}")
-                  else:
-                      print(f"Android compile SDK is already explicitly configured in {path}")
-                  break
-          else:
-              raise SystemExit("No compileSdk declaration found in generated Android Gradle files")
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          if "useLegacyPackaging = true" not in s:
+              s = s.replace("android {", "android {\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
+          p.write_text(s, encoding="utf-8")
           PY
-
-      - name: Integrate QubeVM Android engine
-        if: matrix.command == 'apk'
+      - name: Configure Android local WebView
+        if: matrix.command == 'android'
         shell: bash
         run: |
-          git clone --depth 1 --branch 7.1.7 https://github.com/rhn-1k/QubeVM.git /tmp/QubeVM
-          curl --fail --location --retry 3 \
-            https://github.com/rhn-1k/QubeVM/releases/download/7.1.7/qube-q11.1.4-android-arm64-v8a-release.apk \
-            --output /tmp/qubevm-arm64.apk
-          python .github/scripts/integrate_qube.py /tmp/QubeVM /tmp/qubevm-arm64.apk
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text(encoding="utf-8")
+          if "android.permission.INTERNET" not in s:
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          if "android:usesCleartextTraffic" not in s:
+              s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s, encoding="utf-8")
+          PY
 
-      - name: Install dependencies
+      - name: Configure Apple local WebView networking
+        if: matrix.command == 'ios' || matrix.command == 'macos'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("ios/Runner/Info.plist") if Path("ios/Runner/Info.plist").exists() else None
+          if p:
+              s = p.read_text(encoding="utf-8")
+              key = '<key>NSAppTransportSecurity</key>'
+              if key not in s:
+                  s = s.replace('</dict>', '<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>\n</dict>', 1)
+              p.write_text(s, encoding="utf-8")
+          for p in (Path("macos/Runner/DebugProfile.entitlements"), Path("macos/Runner/Release.entitlements")):
+              if p.exists():
+                  s = p.read_text(encoding="utf-8")
+                  for entitlement in ("com.apple.security.network.client", "com.apple.security.network.server"):
+                      key = f'<key>{entitlement}</key>'
+                      if key not in s:
+                          s = s.replace('</dict>', f'{key}<true/>\n</dict>', 1)
+                  p.write_text(s, encoding="utf-8")
+          PY
+
+      - name: Integrate QubeVM QGE graphics engine (Android)
+        if: matrix.command == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          QUBE_VERSION=7.1.7
+          QEMU_VERSION=11.1.4
+          git clone --depth 1 --branch "$QUBE_VERSION" https://github.com/rhn-1k/QubeVM.git /tmp/qubevm
+          curl --fail --location --retry 3 \
+            "https://github.com/rhn-1k/QubeVM/releases/download/$QUBE_VERSION/qube-q11.1.4-android-arm64-v8a-release.apk" \
+            --output /tmp/qubevm-arm64.apk
+          echo "f98da14f39a12d21e091e07be6d6a388d0d1262e3b75cd497f0d91ff0f81de5f  /tmp/qubevm-arm64.apk" | sha256sum --check
+          echo "qemuVersion=$QEMU_VERSION" >> android/gradle.properties
+          python .github/scripts/integrate_qube.py /tmp/qubevm /tmp/qubevm-arm64.apk
+
+      - name: Install Flutter dependencies
         run: flutter pub get
 
       - name: Build Android APK
-        if: matrix.command == 'apk'
+        if: matrix.command == 'android'
         run: flutter build apk --release
 
-      - name: Build Windows application
+      - name: Build Windows app
         if: matrix.command == 'windows'
-        run: flutter build windows --release
+        shell: pwsh
+        run: |
+          $env:CXXFLAGS = "/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS"
+          flutter build windows --release
 
-      - name: Upload build artifact
+      - name: Build macOS app
+        if: matrix.command == 'macos'
+        run: flutter build macos --release
+
+      - name: Build unsigned iOS app
+        if: matrix.command == 'ios'
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned iOS IPA
+        if: matrix.command == 'ios'
+        shell: bash
+        run: |
+          mkdir -p build/ios/unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/unsigned/Payload/Runner.app
+          cd build/ios/unsigned
+          zip -qry SystemBox.ipa Payload
+
+      - name: Upload platform artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.file }}
+          path: ${{ matrix.path }}
           if-no-files-found: error

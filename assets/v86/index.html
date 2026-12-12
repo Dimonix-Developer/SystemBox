@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>SystemBox VM</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#080b12;color:#e8edff;font-family:Arial,sans-serif;overflow:hidden}
+#status{height:36px;padding:9px 12px;background:#151c2b;color:#b9c8ef;font-size:12px}
+#screen_container{height:calc(100% - 36px);width:100%;display:flex;align-items:center;justify-content:center;overflow:auto;background:#000;touch-action:pan-x pan-y}
+#screen_container>div{white-space:pre;font:14px monospace;line-height:14px;color:#fff}
+#screen_container canvas{max-width:100%;max-height:100%;object-fit:contain;touch-action:none}
+</style>
+<script src="build/libv86.js" onerror="window.__v86LoadError=true"></script>
+</head>
+<body>
+<div id="status">Загрузка эмулятора v86…</div>
+<div id="screen_container"><div></div><canvas style="display:none"></canvas></div>
+<script>
+(function(){
+"use strict";
+let emulator=null;
+const status=document.getElementById("status");
+function setStatus(value){status.textContent=value;}
+window.stopVM=function(){try{if(emulator&&emulator.stop)emulator.stop();}catch(e){}emulator=null;};
+window.addEventListener("load",function(){
+  const q=new URLSearchParams(location.search);
+  const disk=q.get("disk");
+  const kind=q.get("kind")||"iso";
+  const memory=Math.max(128,Math.min(512,Number(q.get("memory"))||256))*1024*1024;
+  const V86Constructor=window.V86||window.V86Starter;
+  if(typeof V86Constructor!=="function"){setStatus("Ошибка: библиотека v86 не загрузилась. Проверьте файл libv86.js.");return;}
+  if(!disk){setStatus("Не выбран образ системы.");return;}
+  try{
+    emulator=new V86Constructor({
+      wasm_path:"build/v86.wasm",
+      memory_size:memory,
+      vga_memory_size:8*1024*1024,
+      screen_container:document.getElementById("screen_container"),
+      bios:{url:"bios/seabios.bin"},
+      vga_bios:{url:"bios/vgabios.bin"},
+      [kind==="iso"?"cdrom":"hda"]:{url:disk},
+      autostart:true
+    });
+    emulator.add_listener("emulator-ready",function(){setStatus("Эмулятор готов. Запуск гостевой системы…");});
+    emulator.add_listener("emulator-started",function(){setStatus("Виртуальная система запущена внутри SystemBox");});
+    emulator.add_listener("download-progress",function(data){if(data&&data.total)setStatus("Загрузка образа: "+Math.round(data.loaded/data.total*100)+"%");});
+    emulator.add_listener("emulator-error",function(error){setStatus("Ошибка виртуальной машины: "+String(error));});
+  }catch(error){setStatus("Не удалось создать виртуальную машину: "+String(error));}
+});
+})();
+</script>
+</body>
+</html>
