@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 # Flutter reads manifest attributes using the canonical android: prefix.
 ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+ET.register_namespace("tools", "http://schemas.android.com/tools")
 
 root = Path("android")
 qube = Path(sys.argv[1])
@@ -99,6 +100,10 @@ tree = ET.parse(manifest)
 application = tree.getroot().find("application")
 if application is None:
     raise SystemExit("AndroidManifest.xml has no application element")
+# The QubeVM library manifest declares its own Application class and icon.
+# SystemBox must keep its Flutter host Application and launcher icon.
+tools_ns = "{http://schemas.android.com/tools}"
+application.set(tools_ns + "replace", "android:name,android:icon")
 ns = "{http://schemas.android.com/apk/res/android}"
 if not any(a.get(ns + "name") == "com.qubevm.main.QubeEmuActivity" for a in application.findall("activity")):
     ET.SubElement(application, "activity", {
