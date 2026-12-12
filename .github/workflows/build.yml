@@ -78,17 +78,31 @@ jobs:
           path: /tmp/systembox-qemu-out
           key: systembox-podroid-qemu-arm64-v1
 
-      - name: Build and package embedded ARM64 QEMU (Android)
+      - name: Resolve Podroid QEMU version (Android)
         if: matrix.command == 'android'
+        id: podroid
         shell: bash
         run: |
           git clone --depth 1 https://github.com/ExTV/Podroid.git /tmp/podroid
           QEMU_VERSION=$(grep -E '^podroidQemuVersion=' /tmp/podroid/gradle.properties | cut -d= -f2)
+          echo "qemu_version=$QEMU_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Restore prebuilt QEMU libraries (Android)
+        if: matrix.command == 'android'
+        id: qemu-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/src/main/jniLibs/arm64-v8a
+            android/app/src/main/assets/qemu
+          key: systembox-podroid-qemu-${{ runner.os }}-${{ steps.podroid.outputs.qemu_version }}-v1
+
+      - name: Build and package embedded ARM64 QEMU (Android)
+        if: matrix.command == 'android' && steps.qemu-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
           mkdir -p /tmp/systembox-qemu-out android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/qemu
-          if [ ! -s /tmp/systembox-qemu-out/libqemu-system-aarch64.so ] || [ ! -s /tmp/systembox-qemu-out/libslirp.so ] || [ ! -s /tmp/systembox-qemu-out/libpodroid-launcher.so ] || [ ! -s /tmp/systembox-qemu-out/libpodroid-bridge.so ]; then
-            rm -rf /tmp/systembox-qemu-out/*
-            docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=$QEMU_VERSION" --target final --cache-from type=gha,scope=systembox-qemu --cache-to type=gha,mode=max,scope=systembox-qemu --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
-          fi
+          docker buildx build --platform linux/amd64 --build-arg "QEMU_VERSION=${{ steps.podroid.outputs.qemu_version }}" --target final --cache-from type=gha,scope=systembox-qemu --cache-to type=gha,mode=max,scope=systembox-qemu --output type=local,dest=/tmp/systembox-qemu-out /tmp/podroid
           cp /tmp/systembox-qemu-out/libqemu-system-aarch64.so android/app/src/main/jniLibs/arm64-v8a/
           cp /tmp/systembox-qemu-out/libslirp.so android/app/src/main/jniLibs/arm64-v8a/
           cp /tmp/systembox-qemu-out/libpodroid-launcher.so android/app/src/main/jniLibs/arm64-v8a/
@@ -98,6 +112,11 @@ jobs:
           cp /usr/share/AAVMF/AAVMF_CODE.fd android/app/src/main/assets/qemu/
           cp /usr/share/AAVMF/AAVMF_VARS.fd android/app/src/main/assets/qemu/
           chmod 755 android/app/src/main/jniLibs/arm64-v8a/*.so
+
+      - name: Ensure Android QEMU packaging configuration
+        if: matrix.command == 'android'
+        shell: bash
+        run: |
           python - <<'PY'
           from pathlib import Path
           p = Path("android/app/build.gradle.kts")
@@ -106,7 +125,6 @@ jobs:
               s = s.replace("android {", "android {\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
           p.write_text(s, encoding="utf-8")
           PY
-
       - name: Configure Android local WebView
         if: matrix.command == 'android'
         shell: bash
