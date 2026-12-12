@@ -781,8 +781,13 @@ class _HomePageState extends State<HomePage> {
           'name': vm.name,
           'memoryMb': vm.memoryMb,
           'cpuCount': vm.cpuCount,
+          'architecture': vm.architecture,
         });
-        _showMessage('Встроенный QEMU открыт. В его окне создай VM и выбери образ для загрузки.');
+        if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
+          _showMessage('Файл образа недоступен. Импортируй образ повторно.');
+          return;
+        }
+        _showMessage('Переданы образ и настройки в QEMU. Проверяй запуск гостевой системы.');
       } on PlatformException catch (error) {
         _showMessage('Не удалось открыть встроенный QEMU: ${error.message ?? error.code}');
       } catch (error) {
