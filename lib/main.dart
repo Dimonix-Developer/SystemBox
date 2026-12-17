@@ -311,6 +311,15 @@ class _HomePageState extends State<HomePage> {
         }
       }
 
+      if (lowerName.contains('chatly-os-17') &&
+          selectedImage.toLowerCase().endsWith('.iso')) {
+        manifest = {
+          'os': 'Chatly OS 17',
+          'architecture': 'x86',
+          'name': 'Chatly OS 17',
+        };
+      }
+
       final guessedOs = _guessOs(selectedImage, manifest);
       final guessedArch = (manifest['architecture'] ?? 'Не определена').toString();
       final suggestedName = (manifest['name'] ?? name.replaceAll(
