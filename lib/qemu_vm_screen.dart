@@ -42,7 +42,7 @@ class _QemuVmScreenState extends State<QemuVmScreen> {
       await _methods.invokeMethod<bool>('open', {
         'imagePath': widget.imagePath,
         'name': widget.title,
-        'memoryMb': widget.memoryMb.clamp(512, 4096),
+        'memoryMb': widget.memoryMb.clamp(512, 2048),
         'cpuCount': widget.cpuCount.clamp(1, 8),
         'architecture': widget.architecture,
       });
