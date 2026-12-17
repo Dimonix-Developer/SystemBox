@@ -298,7 +298,7 @@ class _HomePageState extends State<HomePage> {
               manifest = {
                 'os': 'Пакет файлов (не загрузочный образ)',
                 'architecture': 'Не определена',
-                'name': name.replaceAll(RegExp(r'\\.zip
+                'name': name.replaceAll(RegExp(r'\.zip$', caseSensitive: false), ''),
           } else {
             selectedImage = foundImage;
             detectedFormat = _formatLabel(foundImage.toLowerCase());
