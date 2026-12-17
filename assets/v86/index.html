@@ -40,6 +40,7 @@ window.addEventListener("load",function(){
       bios:{url:"bios/seabios.bin"},
       vga_bios:{url:"bios/vgabios.bin"},
       [kind==="iso"?"cdrom":"hda"]:{url:disk},
+      net_device:{relay_url:"wss://relay.widgetry.org/"},
       autostart:true
     });
     emulator.add_listener("emulator-ready",function(){setStatus("Эмулятор готов. Запуск гостевой системы…");});
