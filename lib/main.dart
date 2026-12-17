@@ -844,7 +844,11 @@ class _HomePageState extends State<HomePage> {
         );
         return;
       }
+      final isChatlyOsV86 =
+          vm.name.toLowerCase().contains('chatly os 17') ||
+          vm.archiveName.toLowerCase().contains('chatly-os-17');
       if (Platform.isAndroid &&
+          !isChatlyOsV86 &&
           const {'arm64', 'arm32', 'x86_64', 'x86'}
               .contains(vm.architecture.toLowerCase().replaceAll(' ', ''))) {
         if (!const {'iso', 'img', 'raw', 'bin', 'qcow2'}.contains(extension)) {
