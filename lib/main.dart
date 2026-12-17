@@ -356,6 +356,8 @@ class _HomePageState extends State<HomePage> {
         archiveName: name,
         createdAt: DateTime.now().toIso8601String(),
         sourcePath: importedImagePath,
+        memoryMb: guessedOs.toLowerCase().contains('android') ? 1536 : 1024,
+        cpuCount: 2,
       );
       setState(() => _machines.insert(0, vm));
       await _saveMachines();
@@ -514,7 +516,7 @@ class _HomePageState extends State<HomePage> {
     var selectedOs = vm.os;
     var selectedArchitecture = vm.architecture;
     var deviceType = vm.deviceType;
-    var memoryMb = vm.memoryMb.clamp(512, 4096).toInt();
+    var memoryMb = vm.memoryMb.clamp(512, 2048).toInt();
     var cpuCount = vm.cpuCount.clamp(1, 4).toInt();
     var resolution = vm.resolution;
     var graphicsMode = vm.graphicsMode;
@@ -589,15 +591,15 @@ class _HomePageState extends State<HomePage> {
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      const Expanded(child: Text('Оперативная память')),
+                      const Expanded(child: Text('Оперативная память · экономный режим')),
                       Text('${memoryMb} МБ', style: const TextStyle(fontWeight: FontWeight.w700)),
                     ],
                   ),
                   Slider(
                     value: memoryMb.toDouble(),
                     min: 512,
-                    max: 4096,
-                    divisions: 7,
+                    max: 2048,
+                    divisions: 6,
                     label: '${memoryMb} МБ',
                     onChanged: (value) => setDialogState(() => memoryMb = value.round()),
                   ),
@@ -653,7 +655,7 @@ class _HomePageState extends State<HomePage> {
                     onChanged: (value) => setDialogState(() => networkEnabled = value),
                   ),
                   const Text(
-                    'Эти параметры сохраняются в профиле. Доступность графического ускорения зависит от подключённого движка и устройства.',
+                    'Android-профиль стартует с 1,5 ГБ RAM. Максимум — 2 ГБ, чтобы оставить больше памяти телефону.',
                     style: TextStyle(fontSize: 12, color: Colors.white60),
                   ),
                 ],
