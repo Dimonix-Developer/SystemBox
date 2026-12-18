@@ -232,9 +232,24 @@ class _HomePageState extends State<HomePage> {
           _showMessage('ZIP-файл пустой.');
           return;
         }
+        final isAospCuttlefishZip = lowerName.endsWith('.zip') &&
+            (lowerName.contains('aosp_cf_arm64') ||
+             lowerName.contains('cuttlefish'));
         final isPixelFactoryZip =
             lowerName.contains('komodo-ap3a') && lowerName.endsWith('.zip');
-        if (isPixelFactoryZip) {
+        if (isAospCuttlefishZip) {
+          // Cuttlefish archives contain coordinated partitions. Do not select
+          // an arbitrary first .img and misrepresent it as a bootable disk.
+          selectedImage = name;
+          detectedFormat = 'AOSP Android 17 · Cuttlefish ARM64 bundle';
+          manifest = {
+            'os': 'Android 17 AOSP (Cuttlefish ARM64 package)',
+            'architecture': 'ARM64',
+            'name': 'Android 17 AOSP ARM64 (Cuttlefish)',
+          };
+          importAsPackage = true;
+          importedImagePath = path;
+        } else if (isPixelFactoryZip) {
           // Pixel factory bundles contain nested archives and several flash
           // partitions. Never extract the first random .img as a VM disk.
           selectedImage = name;
@@ -782,17 +797,19 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                onPressed: () {
+                onPressed: vm.isPackage ? null : () {
                   Navigator.pop(context);
                   _launchVm(vm);
                 },
                 icon: const Icon(Icons.play_arrow_rounded),
                 label: Text(
-                Platform.isAndroid &&
-                        vm.architecture.toLowerCase().replaceAll(' ', '') == 'arm64'
-                    ? 'Запустить внутри SystemBox (QEMU ARM64)'
-                    : 'Запустить внутри SystemBox (v86)',
-              ),
+                  vm.isPackage
+                      ? 'Пакет файлов · запуск недоступен'
+                      : Platform.isAndroid &&
+                              vm.architecture.toLowerCase().replaceAll(' ', '') == 'arm64'
+                          ? 'Запустить внутри SystemBox (QEMU ARM64)'
+                          : 'Запустить внутри SystemBox (v86)',
+                ),
               ),
             ),
             if (Platform.isWindows)
@@ -847,7 +864,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _launchVm(VmProfile vm) async {
     if (vm.isPackage) {
-      _showMessage('Это пакет файлов, а не загрузочный образ. Запуск недоступен.');
+      final isCuttlefish = vm.archiveName.toLowerCase().contains('aosp_cf_arm64') ||
+          vm.archiveName.toLowerCase().contains('cuttlefish');
+      _showMessage(isCuttlefish
+          ? 'Это комплект Android Cuttlefish, а не один загрузочный диск. Для него нужны согласованный host-пакет, KVM и специальный запуск Cuttlefish; встроенный QEMU SystemBox пока не умеет запускать этот комплект напрямую.'
+          : 'Это пакет файлов, а не загрузочный образ. Запуск недоступен.');
       return;
     }
     if (vm.sourcePath.isEmpty || !await File(vm.sourcePath).exists()) {
