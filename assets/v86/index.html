@@ -6,17 +6,18 @@
 <title>SystemBox VM</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#080b12;color:#e8edff;font-family:Arial,sans-serif;overflow:hidden}
-#status{height:36px;padding:9px 12px;background:#151c2b;color:#b9c8ef;font-size:12px}
-#screen_container{height:calc(100% - 36px);min-height:0;width:100%;display:flex;align-items:flex-start;justify-content:flex-start;overflow:auto;background:#000;touch-action:pan-x pan-y}
+body{display:flex;flex-direction:column}
+#status{flex:0 0 36px;height:36px;padding:9px 12px;background:#151c2b;color:#b9c8ef;font-size:12px;overflow:hidden}
+#screen_container{flex:1 1 auto;height:auto;min-height:120px;min-width:0;width:100%;display:flex;align-items:flex-start;justify-content:flex-start;overflow:auto;background:#000;touch-action:pan-x pan-y}
 #screen_container>div{flex:0 0 auto;white-space:pre;font-family:monospace;font-size:clamp(5px,1.4vw,10px)!important;line-height:1.15!important;color:#fff;max-width:none;overflow:visible;overflow-wrap:normal;transform-origin:top left}
 #screen_container canvas{display:block;flex:0 0 auto;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;touch-action:none}
-#controls{background:#111827;border-top:1px solid #293248;padding:7px;display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
+#controls{flex:0 0 auto;position:relative;z-index:5;background:#111827;border-top:1px solid #293248;padding:7px;display:flex;gap:7px;flex-wrap:wrap;justify-content:center;max-height:30vh;overflow-y:auto}
 #controls button,#keyboard button{background:#263653;color:#f2f5ff;border:1px solid #435577;border-radius:8px;min-height:36px;padding:7px 11px;font-size:13px}
-#keyboard{display:none;background:#0d1422;padding:6px;gap:5px;flex-direction:column}
+#keyboard{display:none;position:relative;z-index:6;flex:0 0 auto;background:#0d1422;padding:6px;gap:5px;flex-direction:column;max-height:38vh;overflow-y:auto}
 #keyboard.open{display:flex}
 .keyrow{display:flex;gap:4px;justify-content:center}
 #keyboard button{flex:1;min-width:0;padding:7px 2px}
-#diagnostics{display:none;padding:8px 12px;background:#172238;color:#cbd8f6;font-size:11px;white-space:pre-wrap}
+#diagnostics{display:none;position:relative;z-index:6;flex:0 0 auto;padding:8px 12px;background:#172238;color:#cbd8f6;font-size:11px;white-space:pre-wrap}
 #diagnostics.open{display:block}
 @media (max-width:600px){#screen_container>div{font-size:clamp(5px,1.4vw,9px)!important}#controls button{font-size:12px;padding:6px 8px;min-height:34px}}
 </style>
@@ -80,7 +81,12 @@ document.getElementById("diagToggle").addEventListener("click",()=>{
  const panel=document.getElementById("diagnostics");panel.classList.toggle("open");
  panel.textContent="Эмулятор: "+(emulator?"создан":"не создан")+"\nЭкран: "+document.getElementById("screen_container").clientWidth+"×"+document.getElementById("screen_container").clientHeight+"\nКлавиатура: встроенная экранная\nСенсор: касание экрана преобразуется в клик мыши v86.";
 });
-document.querySelectorAll("[data-key]").forEach(b=>b.addEventListener("click",()=>sendKey(b.dataset.key)));
+document.querySelectorAll("[data-key]").forEach(b=>b.addEventListener("pointerdown",e=>{e.preventDefault();sendKey(b.dataset.key);}));
+const keyCodes={Enter:"ENTER",Tab:"TAB",Escape:"ESC",Backspace:"BACKSPACE", " ":"SPACE",ArrowLeft:"LEFT",ArrowRight:"RIGHT",ArrowUp:"UP",ArrowDown:"DOWN",ControlLeft:"CTRL",AltLeft:"ALT",ShiftLeft:"SHIFT"};
+window.addEventListener("keydown",e=>{
+ const key=keyCodes[e.key]||keyCodes[e.code]||(/^[a-z0-9]$/i.test(e.key)?e.key.toUpperCase():null);
+ if(key){e.preventDefault();sendKey(key);}
+});
 document.getElementById("testInput").addEventListener("click",()=>{
  if(!emulator){setStatus("Тест ввода недоступен: система ещё загружается.");return;}
  if(typeof emulator.keyboard_send_text==="function"){emulator.keyboard_send_text("echo SYSTEMBOX_TEST_OK");}
