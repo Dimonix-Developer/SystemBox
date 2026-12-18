@@ -787,7 +787,12 @@ class _HomePageState extends State<HomePage> {
                   _launchVm(vm);
                 },
                 icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Запустить внутри SystemBox (v86)'),
+                label: Text(
+                Platform.isAndroid &&
+                        vm.architecture.toLowerCase().replaceAll(' ', '') == 'arm64'
+                    ? 'Запустить внутри SystemBox (QEMU ARM64)'
+                    : 'Запустить внутри SystemBox (v86)',
+              ),
               ),
             ),
             if (Platform.isWindows)
