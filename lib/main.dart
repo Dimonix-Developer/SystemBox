@@ -311,12 +311,21 @@ class _HomePageState extends State<HomePage> {
         }
       }
 
-      if (lowerName.contains('chatly-os-17') &&
+      final chatlyAndroidName =
+          lowerName.contains('chatly-os-17-android') ||
+          selectedImage.toLowerCase().contains('chatly-os-17-android');
+      if (chatlyAndroidName && !importAsPackage) {
+        manifest = {
+          'os': 'Chatly OS 17 · Android 17 (AOSP)',
+          'architecture': 'ARM64',
+          'name': 'Chatly OS 17 Android',
+        };
+      } else if (lowerName.contains('chatly-os-17') &&
           selectedImage.toLowerCase().endsWith('.iso')) {
         manifest = {
-          'os': 'Chatly OS 17',
+          'os': 'Chatly OS 17 · Alpine Linux',
           'architecture': 'x86',
-          'name': 'Chatly OS 17',
+          'name': 'Chatly OS 17 (Legacy x86)',
         };
       }
 
@@ -766,7 +775,7 @@ class _HomePageState extends State<HomePage> {
             _detail('Сеть', vm.networkEnabled ? 'Включена' : 'Выключена'),
             const SizedBox(height: 16),
             const Text(
-              'v86 запускает совместимые x86-системы прямо внутри SystemBox на Android, Windows, macOS и iOS. Для Windows дополнительно доступен прежний QEMU.',
+              'v86 запускает совместимые x86-системы внутри SystemBox. На Android для ARM64-образов доступен встроенный QubeVM/QEMU; на Windows также доступен отдельный QEMU-запуск.',
               style: TextStyle(color: Colors.white70),
             ),
             const SizedBox(height: 12),
@@ -853,9 +862,17 @@ class _HomePageState extends State<HomePage> {
         );
         return;
       }
+      final guestArchitecture = vm.architecture.toLowerCase().replaceAll(' ', '');
+      final isX86Guest = guestArchitecture == 'x86' ||
+          guestArchitecture == 'i386' ||
+          guestArchitecture == 'x86_64' ||
+          guestArchitecture == 'amd64';
+      // Keep the legacy Alpine/x86 Chatly image on v86. Android/ARM64
+      // Chatly images use the native QubeVM/QEMU backend on Android.
       final isChatlyOsV86 =
-          vm.name.toLowerCase().contains('chatly os 17') ||
-          vm.archiveName.toLowerCase().contains('chatly-os-17');
+          (vm.name.toLowerCase().contains('chatly os 17') ||
+           vm.archiveName.toLowerCase().contains('chatly-os-17')) &&
+          isX86Guest;
       if (Platform.isAndroid &&
           !isChatlyOsV86 &&
           const {'arm64', 'arm32', 'x86_64', 'x86'}
