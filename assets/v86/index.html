@@ -88,7 +88,7 @@ document.getElementById("testInput").addEventListener("click",()=>{
   const sequence=["E","C","H","O","SPACE","T","E","S","T","ENTER"];
   sequence.forEach((key,i)=>setTimeout(()=>sendKey(key),i*35));
  }
- setStatus("Отправлена команда теста ввода. В текстовой консоли ожидается ответ SYSTEMBOX_TEST_OK.");
+ setStatus("Отправлена команда теста ввода. В текстовой консоли ожидается ответ TEST.");
 });
 const screen=document.getElementById("screen_container");
 let lastTouch=0;
