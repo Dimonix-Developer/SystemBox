@@ -10,13 +10,38 @@
 #screen_container{height:calc(100% - 36px);min-height:0;width:100%;display:flex;align-items:flex-start;justify-content:flex-start;overflow:auto;background:#000;touch-action:pan-x pan-y}
 #screen_container>div{flex:0 0 auto;white-space:pre;font-family:monospace;font-size:clamp(5px,1.4vw,10px)!important;line-height:1.15!important;color:#fff;max-width:none;overflow:visible;overflow-wrap:normal;transform-origin:top left}
 #screen_container canvas{display:block;flex:0 0 auto;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;touch-action:none}
-@media (max-width:600px){#screen_container>div{font-size:clamp(5px,1.4vw,9px)!important}}
+#controls{background:#111827;border-top:1px solid #293248;padding:7px;display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
+#controls button,#keyboard button{background:#263653;color:#f2f5ff;border:1px solid #435577;border-radius:8px;min-height:36px;padding:7px 11px;font-size:13px}
+#keyboard{display:none;background:#0d1422;padding:6px;gap:5px;flex-direction:column}
+#keyboard.open{display:flex}
+.keyrow{display:flex;gap:4px;justify-content:center}
+#keyboard button{flex:1;min-width:0;padding:7px 2px}
+#diagnostics{display:none;padding:8px 12px;background:#172238;color:#cbd8f6;font-size:11px;white-space:pre-wrap}
+#diagnostics.open{display:block}
+@media (max-width:600px){#screen_container>div{font-size:clamp(5px,1.4vw,9px)!important}#controls button{font-size:12px;padding:6px 8px;min-height:34px}}
 </style>
 <script src="build/libv86.js" onerror="window.__v86LoadError=true"></script>
 </head>
 <body>
 <div id="status">Загрузка эмулятора v86…</div>
 <div id="screen_container"><div></div><canvas style="display:none"></canvas></div>
+<div id="controls">
+  <button id="keyboardToggle">⌨ Клавиатура</button>
+  <button data-key="ENTER">Enter</button>
+  <button data-key="TAB">Tab</button>
+  <button data-key="ESC">Esc</button>
+  <button data-key="CTRL_ALT_DEL">Ctrl+Alt+Del</button>
+  <button id="testInput">Тест ввода</button>
+  <button id="diagToggle">Диагностика</button>
+</div>
+<div id="keyboard">
+  <div class="keyrow"><button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button><button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button><button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button><button data-key="0">0</button></div>
+  <div class="keyrow"><button data-key="Q">Q</button><button data-key="W">W</button><button data-key="E">E</button><button data-key="R">R</button><button data-key="T">T</button><button data-key="Y">Y</button><button data-key="U">U</button><button data-key="I">I</button><button data-key="O">O</button><button data-key="P">P</button></div>
+  <div class="keyrow"><button data-key="A">A</button><button data-key="S">S</button><button data-key="D">D</button><button data-key="F">F</button><button data-key="G">G</button><button data-key="H">H</button><button data-key="J">J</button><button data-key="K">K</button><button data-key="L">L</button></div>
+  <div class="keyrow"><button data-key="Z">Z</button><button data-key="X">X</button><button data-key="C">C</button><button data-key="V">V</button><button data-key="B">B</button><button data-key="N">N</button><button data-key="M">M</button><button data-key="BACKSPACE">⌫</button></div>
+  <div class="keyrow"><button data-key="CTRL">Ctrl</button><button data-key="ALT">Alt</button><button data-key="SHIFT">Shift</button><button data-key="SPACE">Пробел</button><button data-key="LEFT">←</button><button data-key="DOWN">↓</button><button data-key="UP">↑</button><button data-key="RIGHT">→</button></div>
+</div>
+<div id="diagnostics"></div>
 <script>
 (function(){
 "use strict";
@@ -42,6 +67,41 @@ window.addEventListener("DOMContentLoaded",function(){
   if(target)screenMutationObserver.observe(target,{childList:true,subtree:true,characterData:true});
 });
 window.stopVM=function(){try{if(emulator&&emulator.stop)emulator.stop();}catch(e){}emulator=null;};
+const scan={A:0x1e,B:0x30,C:0x2e,D:0x20,E:0x12,F:0x21,G:0x22,H:0x23,I:0x17,J:0x24,K:0x25,L:0x26,M:0x32,N:0x31,O:0x18,P:0x19,Q:0x10,R:0x13,S:0x1f,T:0x14,U:0x16,V:0x2f,W:0x11,X:0x2d,Y:0x15,Z:0x2c,"1":0x02,"2":0x03,"3":0x04,"4":0x05,"5":0x06,"6":0x07,"7":0x08,"8":0x09,"9":0x0a,"0":0x0b};
+function sendKey(key){
+  if(!emulator||typeof emulator.keyboard_send_scancodes!=="function"){setStatus("Клавиатура пока недоступна: эмулятор ещё запускается.");return;}
+  const special={ENTER:[0x1c,0x9c],TAB:[0x0f,0x8f],ESC:[0x01,0x81],BACKSPACE:[0x0e,0x8e],SPACE:[0x39,0xb9],LEFT:[0xe0,0x4b,0xe0,0xcb],RIGHT:[0xe0,0x4d,0xe0,0xcd],UP:[0xe0,0x48,0xe0,0xc8],DOWN:[0xe0,0x50,0xe0,0xd0],CTRL_ALT_DEL:[0x1d,0x38,0xe0,0x53,0xe0,0xd3,0xb8,0x9d],CTRL:[0x1d],ALT:[0x38],SHIFT:[0x2a]};
+  const codes=special[key]|| (scan[key]?[scan[key],scan[key]+0x80]:null);
+  if(codes)emulator.keyboard_send_scancodes(codes);
+  else if(key==="TEST"&&typeof emulator.keyboard_send_text==="function")emulator.keyboard_send_text("echo SYSTEMBOX_INPUT_OK");
+}
+document.getElementById("keyboardToggle").addEventListener("click",()=>document.getElementById("keyboard").classList.toggle("open"));
+document.getElementById("diagToggle").addEventListener("click",()=>{
+ const panel=document.getElementById("diagnostics");panel.classList.toggle("open");
+ panel.textContent="Эмулятор: "+(emulator?"создан":"не создан")+"\nЭкран: "+document.getElementById("screen_container").clientWidth+"×"+document.getElementById("screen_container").clientHeight+"\nКлавиатура: встроенная экранная\nСенсор: касание экрана преобразуется в клик мыши v86.";
+});
+document.querySelectorAll("[data-key]").forEach(b=>b.addEventListener("click",()=>sendKey(b.dataset.key)));
+document.getElementById("testInput").addEventListener("click",()=>{
+ if(emulator&&typeof emulator.keyboard_send_text==="function"){emulator.keyboard_send_text("echo SYSTEMBOX_INPUT_OK");setStatus("Тест ввода отправлен: SYSTEMBOX_INPUT_OK");}
+ else {setStatus("Тест ввода: нажми на поле терминала и используй экранную клавиатуру.");}
+});
+const screen=document.getElementById("screen_container");
+let lastTouch=0;
+screen.addEventListener("pointerdown",e=>{
+ if(e.pointerType==="touch"||e.pointerType==="pen"){
+  lastTouch=Date.now();e.preventDefault();
+  const canvas=screen.querySelector("canvas");
+  if(canvas&&emulator&&typeof emulator.mouse_move==="function"){
+   const r=canvas.getBoundingClientRect();
+   const x=Math.max(0,Math.min(canvas.width-1,Math.round((e.clientX-r.left)*canvas.width/Math.max(1,r.width))));
+   const y=Math.max(0,Math.min(canvas.height-1,Math.round((e.clientY-r.top)*canvas.height/Math.max(1,r.height))));
+   emulator.mouse_move(x,y);
+   if(typeof emulator.mouse_click==="function")emulator.mouse_click(1);
+   setStatus("Сенсорный ввод: касание передано виртуальной мыши.");
+  } else {setStatus("Касание получено. Для текстового экрана используй экранную клавиатуру.");}
+ }
+},{passive:false});
+screen.addEventListener("click",e=>{if(Date.now()-lastTouch<700)e.preventDefault();});
 window.addEventListener("load",function(){
   const q=new URLSearchParams(location.search);
   const disk=q.get("disk");
