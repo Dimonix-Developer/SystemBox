@@ -142,11 +142,11 @@ jobs:
           marker = "pluginManagement {"
           if marker not in s:
               raise SystemExit("Flutter pluginManagement block not found")
-          mirror = '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }\\n'
+          mirror = '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
           start = s.index(marker)
           repo = s.index("repositories {", start) + len("repositories {")
           if "maven-central.storage-download.googleapis.com" not in s:
-              s = s[:repo] + "\\n" + mirror + s[repo:]
+              s = s[:repo] + chr(10) + mirror + s[repo:]
           p.write_text(s, encoding="utf-8")
           PY
       - name: Configure Android local WebView
