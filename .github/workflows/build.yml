@@ -119,6 +119,36 @@ jobs:
               s = s.replace("android {", "android {\n    packaging { jniLibs { useLegacyPackaging = true } }", 1)
           p.write_text(s, encoding="utf-8")
           PY
+
+      - name: Cache Gradle dependencies
+        if: matrix.command == 'android'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: systembox-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle.properties') }}
+          restore-keys: |
+            systembox-gradle-${{ runner.os }}-
+
+      - name: Configure resilient Gradle repositories (Android)
+        if: matrix.command == 'android'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android/settings.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          marker = "pluginManagement {"
+          if marker not in s:
+              raise SystemExit("Flutter pluginManagement block not found")
+          mirror = '        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }\\n'
+          start = s.index(marker)
+          repo = s.index("repositories {", start) + len("repositories {")
+          if "maven-central.storage-download.googleapis.com" not in s:
+              s = s[:repo] + "\\n" + mirror + s[repo:]
+          p.write_text(s, encoding="utf-8")
+          PY
       - name: Configure Android local WebView
         if: matrix.command == 'android'
         shell: bash
@@ -177,7 +207,21 @@ jobs:
 
       - name: Build Android APK
         if: matrix.command == 'android'
-        run: flutter build apk --release
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            echo "Android APK build attempt $attempt/4"
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            delay=$((attempt * 20))
+            echo "Gradle dependency download failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
 
       - name: Build Windows app
         if: matrix.command == 'windows'
