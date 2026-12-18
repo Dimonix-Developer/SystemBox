@@ -7,10 +7,10 @@
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#080b12;color:#e8edff;font-family:Arial,sans-serif;overflow:hidden}
 #status{height:36px;padding:9px 12px;background:#151c2b;color:#b9c8ef;font-size:12px}
-#screen_container{height:calc(100% - 36px);min-height:0;width:100%;display:flex;align-items:center;justify-content:center;overflow:auto;background:#000;touch-action:pan-x pan-y}
-#screen_container>div{flex:0 0 auto;white-space:pre;font-family:monospace;font-size:clamp(7px,2vw,12px)!important;line-height:1.15!important;color:#fff;max-width:none;overflow:visible;overflow-wrap:normal}
+#screen_container{height:calc(100% - 36px);min-height:0;width:100%;display:flex;align-items:flex-start;justify-content:flex-start;overflow:auto;background:#000;touch-action:pan-x pan-y}
+#screen_container>div{flex:0 0 auto;white-space:pre;font-family:monospace;font-size:clamp(5px,1.4vw,10px)!important;line-height:1.15!important;color:#fff;max-width:none;overflow:visible;overflow-wrap:normal;transform-origin:top left}
 #screen_container canvas{display:block;flex:0 0 auto;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;touch-action:none}
-@media (max-width:600px){#screen_container{align-items:flex-start;justify-content:flex-start}#screen_container>div{font-size:clamp(7px,2.3vw,10px)!important}}
+@media (max-width:600px){#screen_container>div{font-size:clamp(5px,1.4vw,9px)!important}}
 </style>
 <script src="build/libv86.js" onerror="window.__v86LoadError=true"></script>
 </head>
@@ -23,6 +23,24 @@
 let emulator=null;
 const status=document.getElementById("status");
 function setStatus(value){status.textContent=value;}
+function fitTextScreen(){
+  const container=document.getElementById("screen_container");
+  const textScreen=container&&container.firstElementChild;
+  if(!container||!textScreen||textScreen.tagName!=="DIV")return;
+  textScreen.style.transform="none";
+  const available=Math.max(1,container.clientWidth-8);
+  const natural=Math.max(textScreen.scrollWidth,textScreen.getBoundingClientRect().width);
+  const scale=Math.min(1,available/Math.max(1,natural));
+  textScreen.style.transformOrigin="top left";
+  textScreen.style.transform="scaleX("+scale+")";
+}
+const screenObserver=new ResizeObserver(fitTextScreen);
+window.addEventListener("load",function(){screenObserver.observe(document.getElementById("screen_container"));fitTextScreen();});
+const screenMutationObserver=new MutationObserver(fitTextScreen);
+window.addEventListener("DOMContentLoaded",function(){
+  const target=document.getElementById("screen_container");
+  if(target)screenMutationObserver.observe(target,{childList:true,subtree:true,characterData:true});
+});
 window.stopVM=function(){try{if(emulator&&emulator.stop)emulator.stop();}catch(e){}emulator=null;};
 window.addEventListener("load",function(){
   const q=new URLSearchParams(location.search);
