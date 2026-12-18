@@ -82,8 +82,13 @@ document.getElementById("diagToggle").addEventListener("click",()=>{
 });
 document.querySelectorAll("[data-key]").forEach(b=>b.addEventListener("click",()=>sendKey(b.dataset.key)));
 document.getElementById("testInput").addEventListener("click",()=>{
- if(emulator&&typeof emulator.keyboard_send_text==="function"){emulator.keyboard_send_text("echo SYSTEMBOX_INPUT_OK");setStatus("Тест ввода отправлен: SYSTEMBOX_INPUT_OK");}
- else {setStatus("Тест ввода: нажми на поле терминала и используй экранную клавиатуру.");}
+ if(!emulator){setStatus("Тест ввода недоступен: система ещё загружается.");return;}
+ if(typeof emulator.keyboard_send_text==="function"){emulator.keyboard_send_text("echo SYSTEMBOX_TEST_OK");}
+ else {
+  const sequence=["E","C","H","O","SPACE","T","E","S","T","ENTER"];
+  sequence.forEach((key,i)=>setTimeout(()=>sendKey(key),i*35));
+ }
+ setStatus("Отправлена команда теста ввода. В текстовой консоли ожидается ответ SYSTEMBOX_TEST_OK.");
 });
 const screen=document.getElementById("screen_container");
 let lastTouch=0;
